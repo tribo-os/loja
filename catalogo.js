@@ -35,7 +35,7 @@ function product(app) {
   return products[app.id] || {nome:app.nome,categoria:'Outros',tipo:'Aplicativo web',descricao:'Descrição ainda não publicada.',recursos:[],requisitos:'Requisitos ainda não informados.'};
 }
 function icon(app) {
-  const src=appIcon(app);
+  const src=appIcon(app,tab==='catalogo');
   if(src){const img=new Image();img.alt='';img.className='icon';img.src=src;return img;}
   const fallback=el('span',product(app).nome[0],'mark');
   if(app.externo?.id==='firefox'){const img=new Image();img.className='icon';img.alt='';img.src='/app/paje/icons/system/apps/firefox.png';img.onerror=()=>img.replaceWith(fallback);return img}
