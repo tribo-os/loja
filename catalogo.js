@@ -69,6 +69,8 @@ function drawDetails(app){
     return;
   }
   const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
+  if(location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
+    action('Abrir no totem','abrir-remoto');
   if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
   if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar pelo Git':'Instalar do Git','git');
   
@@ -166,6 +168,20 @@ function draw(){
   if(!grid.children.length) grid.textContent=query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
 }
 async function act(app,action){
+  if(action==='abrir-remoto'){
+    if(busy)return;
+    busy=true;draw();
+    const status=$('[role=status]');
+    status.textContent='Abrindo no totem…';
+    try{
+      const response=await fetch('/api/loja/apps/'+encodeURIComponent(app.id)+'/abrir',{method:'POST'});
+      const data=await response.json();
+      if(!response.ok||!data.opened)throw Error(data.detail||'Não foi possível abrir no totem.');
+      status.textContent=app.nome+' aberto no totem.';
+    }catch(error){status.textContent=error.message;}
+    finally{busy=false;draw();}
+    return;
+  }
   if(action==='abrir'){
     if(parent!==self) parent.postMessage({type:'saci:abrir-web',id:app.id},location.origin);
     else window.open(media+(app.modo==='desenvolvimento'?'/live':'')+'/app/'+app.id+'/index.html','_blank','noopener');

@@ -5,6 +5,8 @@ import os
 import re
 import shutil
 import threading
+import asyncio
+import secrets
 
 from fastapi import FastAPI, APIRouter, HTTPException, Request
 from starlette.staticfiles import StaticFiles
@@ -91,6 +93,68 @@ def app_size(ident: str, request: Request):
                 except FileNotFoundError:
                     pass
     return {'bytes': size, 'local': root == local}
+
+
+# Both listeners share the same event loop. Never persist launch requests.
+_launch = {}
+
+def kiosk_session(request):
+    from desktop_auth import authorized, account_file
+    from tribo_cursor import generation
+    check_local(request)
+    if request.url.scheme != 'http' or not authorized(request):
+        raise HTTPException(403)
+    stamp = generation(account_file.read_text().strip())
+    if not stamp:
+        raise HTTPException(409, 'Sessão bloqueada.')
+    return stamp
+
+@router.post('/totem/receber')
+async def receive_launch(request: Request):
+    stamp = kiosk_session(request)
+    for ticket, job in _launch.items():
+        if job['stamp'] == stamp and not job['taken'] and not job['result'].done():
+            job['taken'] = True
+            return {'ticket':ticket,'id':job['id']}
+    return {}
+
+@router.post('/totem/confirmar/{ticket}')
+async def confirm_launch(ticket: str, request: Request, opened: bool):
+    stamp = kiosk_session(request)
+    job = _launch.get(ticket)
+    if not job or not job['taken'] or job['stamp'] != stamp or job['result'].done():
+        raise HTTPException(409)
+    job['result'].set_result(opened)
+    return {'ok':True}
+
+@router.post('/{ident}/abrir')
+async def launch_on_device(ident: str, request: Request):
+    from tribo_cursor import generation
+    check_local(request)
+    name = getattr(request.state,'tribo_admin','')
+    if request.url.scheme != 'https' or not name:
+        raise HTTPException(403)
+    stamp = generation(name)
+    if not stamp or stamp != getattr(request.state,'tribo_generation',None):
+        raise HTTPException(409,'Entre novamente com a conta da sessão desbloqueada do totem.')
+    if not valid(ident):
+        raise HTTPException(404)
+    app = next((a for a in catalog()['apps'] if a['id']==ident),None)
+    if not app or app['modo']!='instalado' or not app['git_instalado']:
+        raise HTTPException(409,'Aplicativo indisponível no totem.')
+    if _launch:
+        raise HTTPException(409,'Já existe uma abertura em andamento.')
+    ticket = secrets.token_hex(16)
+    result = asyncio.get_running_loop().create_future()
+    _launch[ticket] = dict(id=ident, stamp=stamp, taken=False, result=result)
+    try:
+        if not await asyncio.wait_for(result,timeout=8) or generation(name)!=stamp:
+            raise HTTPException(409,'O totem não abriu a janela.')
+        return {'opened':True,'id':ident}
+    except asyncio.TimeoutError:
+        raise HTTPException(504,'O desktop do totem não confirmou a abertura.')
+    finally:
+        _launch.pop(ticket,None)
 
 
 @router.post('/{ident}/{action}')
