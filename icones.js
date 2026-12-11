@@ -8,9 +8,9 @@ const assets = new Map([
 export function appIcon(app, catalog = false) {
   const installed = app.git_instalado;
   const release = (catalog && app.git) || installed || app.git;
-  if (release?.repositorio === 'tribo-os/beethoven' && /^[a-f0-9]{40}$/.test(release.commit)) {
+  if (['tribo-os/beethoven','tribo-os/editor-de-texto'].includes(release?.repositorio) && /^[a-f0-9]{40}$/.test(release.commit)) {
     if (installed?.commit !== release.commit)
-      return 'https://raw.githubusercontent.com/tribo-os/beethoven/'+release.commit+'/icon.png';
+      return 'https://raw.githubusercontent.com/'+release.repositorio+'/'+release.commit+'/icon.png';
     const origin = location.protocol === 'https:'
       ? 'https://'+location.hostname+':8446'
       : 'http://127.0.0.1:'+(location.port === '8765' ? '8766' : '8001');
