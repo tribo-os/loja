@@ -1,0 +1,6 @@
+{
+  "repository": "tribo-os/registro-tribo",
+  "publicadores": true,
+  "signed_only": true,
+  "key_sha256": "54ec2899a2543bdfb5829fcf7d6f59236dd85e090bc0ee9ed5d712b70b80bf0b"
+}

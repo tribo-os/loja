@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ports do FreeBSD</title><link rel="stylesheet" href="catalogo.css"><link rel="stylesheet" href="ports.css">
+<main>
+<section id="browse">
+<header><h1>Ports do FreeBSD</h1><input id="query" type="search" aria-label="Buscar aplicativos nos Ports" placeholder="Buscar aplicativos"></header>
+<div id="highlights"></div>
+<div class="filters"><label>Categoria <select id="category"><option value="">Todas</option></select></label><span id="count" role="status"></span></div>
+<div id="items"></div><footer id="pages"></footer>
+</section>
+<section id="product" hidden><button class="back" id="back">‹ Todos os aplicativos</button>
+<header class="identity"><div id="badge"></div><div><small id="kind"></small><h1 id="title" tabindex="-1"></h1><p id="summary"></p></div></header>
+<div class="actions"><button id="action"></button></div>
+<form id="install" hidden><label>Senha da conta do Saci <input type="password" required autocomplete="current-password" id="password"></label><button>Confirmar instalação</button></form>
+<section id="progress" hidden><strong id="stage"></strong><progress></progress><details><summary>Log da instalação</summary><pre id="log"></pre></details></section>
+<figure id="figure" hidden><div id="cover"></div><img id="shot" alt=""><figcaption id="caption"></figcaption></figure>
+<h2>Sobre o aplicativo</h2><p id="description"></p><h2>Detalhes do pacote</h2><dl id="facts"></dl>
+</section><p id="message" role="status"></p>
+</main><script type="module" src="ports.js"></script></html>

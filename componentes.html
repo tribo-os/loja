@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loja</title>
+<script>if(parent!==self)document.documentElement.dataset.embedded="true"</script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="store.css">
+<div class="installer-window">
+  <header class="titlebar">
+    <div class="window-controls" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="window-title" data-store-name>Loja</div><button class="theme-toggle" id="theme">Tema escuro</button>
+  </header>
+  <div class="workspace">
+    <header class="store-heading"><div class="brand-mark"><img src="/app/paje/icons/system/apps/store.svg" alt=""></div>
+      <div><h1>Componentes do sistema</h1><p>Escolha o que deseja instalar no Tribo OS.</p></div>
+      <button class="back-button" id="sync">Atualizar catálogo</button>
+    </header>
+    <section id="activity" hidden aria-label="Progresso da instalação">
+      <strong id="phase"></strong><progress aria-label="Etapas concluídas"></progress>
+      <details open><summary>Log da instalação</summary><pre tabindex="0" id="log"></pre></details>
+    </section>
+    <p id="status" role="status"></p>
+    <main aria-label="Componentes disponíveis"></main>
+    <label class="field">Senha da conta criada na instalação<input id="password" type="password" autocomplete="current-password"></label>
+    <footer class="navigation"><button class="back-button" id="exit">Ir para o desktop</button><button class="primary-button" id="apply">Instalar seleção</button></footer>
+  </div>
+</div>
+<script src="store.js"></script>
+</html>

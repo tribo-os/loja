@@ -1,0 +1,185 @@
+const $ = selector => document.querySelector(selector);
+const media = 'http://127.0.0.1:'+(location.port==='8765'?'8766':'8001');
+let tab='catalogo', apps=[], shared=false, busy=false;
+function theme(){document.documentElement.dataset.theme=parent.document.documentElement.dataset.theme || 'dark';}
+theme();
+new MutationObserver(theme).observe(parent.document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+async function load(path='',method='GET'){
+  const response=await fetch('/api/loja/apps'+path,{method});
+  if(!response.ok) throw Error((await response.json()).detail || 'Falha ao acessar a loja.');
+  const data=await response.json(); apps=data.apps.filter(a=>a.id!=='curupira'); shared=data.compartilhado;
+  const native = await fetch('/api/loja/nativos');
+  if (native.ok) for (const item of await native.json()) apps.push({
+    id:'nativo-'+item.id, nome:item.nome, modo:item.instalado?'Instalado':null, externo:item
+  });
+}
+let products = {}, selected = null, category = 'Todos';
+let page = 1;
+const pageSize = 6;
+const section = $('#detail');
+function el(tag, text, cls) {
+  const node=document.createElement(tag);
+  if(text) node.textContent=text;
+  if(cls) node.className=cls;
+  return node;
+}
+function btn(label, handler, cls) {
+  const b=el('button',label,cls); b.onclick=handler; return b;
+}
+function product(app) {
+  if(app.externo) return {nome:app.nome,tipo:'Aplicativo gráfico FreeBSD',categoria:'Aplicativos gráficos',
+    descricao:app.externo.descricao,recursos:[],requisitos:'Sessão Xpra local'};
+  const git=app.git || app.git_instalado;
+  if(git) return {...git,tipo:"Aplicativo web",recursos:[],requisitos:"As dependências do módulo são verificadas pela API ao abrir."};
+  return products[app.id] || {nome:app.nome,categoria:'Outros',tipo:'Aplicativo web',descricao:'Descrição ainda não publicada.',recursos:[],requisitos:'Requisitos ainda não informados.'};
+}
+function icon(app) {
+  const fallback=el('span',product(app).nome[0],'mark');
+  if(app.externo?.id==='firefox'){const img=new Image();img.className='icon';img.alt='';img.src='/app/paje/icons/system/apps/firefox.png';img.onerror=()=>img.replaceWith(fallback);return img}
+  if(location.protocol==='https:' || app.externo || app.id==='jurupari' || (app.git && !app.modo)) return fallback;
+  const img=new Image(); img.alt=''; img.className='icon';
+  img.src=media+(app.disponivel?'/live':'')+'/app/'+app.id+'/image/logo/logo.png';
+  img.onerror=()=>img.replaceWith(fallback); return img;
+}
+function screen(app){
+  const img=new Image(); img.src='previas/'+app.id+'.webp'; img.alt='Interface do '+product(app).nome; return img;
+}
+function show(id) {
+  selected=id; draw(); $('main').scrollTop=0;
+  (selected ? $('#detail h1') : $('#apps h1')).focus();
+}
+function drawDetails(app){
+  const p=product(app), head=el('header'), identity=el('div'), name=el('h1',p.nome);
+  name.tabIndex=-1;
+  const back=btn('‹  '+(tab==='catalogo'?'Explorar':'Instalados'),()=>show(null),'back');
+  identity.append(el('small',p.categoria),name,el('p',p.tipo)); head.append(icon(app),identity);
+  const actions=el('div',null,'actions');
+  if(app.externo){
+    const open=()=>parent.postMessage({type:'saci:abrir-nativo',id:app.externo.id},location.origin);
+    const install=()=>{
+      document.querySelector('[data-tab=componentes]').click();
+      $('#components').src='componentes.html?selecionar='+encodeURIComponent(app.id);
+    };
+    actions.append(btn(app.modo?'Abrir':'Instalar',app.modo?open:install));
+    section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'),el('h2','Pacotes do FreeBSD'),
+      el('p',app.externo.pacote+' · Xpra · WebSocket local'));
+    return;
+  }
+  const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
+  if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir cópia instalada','abrir');
+  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar pelo Git':'Instalar do Git','git');
+  
+  if(location.protocol!=='https:' && app.disponivel && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
+  if(app.modo==='desenvolvimento' && app.copia_instalada)action('Usar cópia instalada','usar-copia');
+  if(app.modo && !app.base)action('Remover','remover');
+  section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'));
+  if(p.publicador){
+    const profile=el('section');
+    const publisher=btn('Publicado por '+p.publicador,()=>{
+      profile.replaceChildren(el('h2',p.publicador));
+      for(const other of apps.filter(a=>product(a).publicador===p.publicador))profile.append(btn(other.nome,()=>show(other.id)));
+    });
+    section.append(publisher,profile);
+  }
+  if(p.captura)section.append(screen(app));
+  if(p.recursos.length){
+    const list=el('ul');p.recursos.forEach(r=>list.append(el('li',r)));
+    section.append(el('h2','Recursos'),list);
+  }
+  section.append(el('h2','Requisitos e integração'),el('p',p.requisitos),el('h2','Informações do aplicativo'));
+  const facts=el('dl');
+  const entries=[['Origem',app.git_instalado?'Catálogo Git · cópia instalada':app.git?'Catálogo Git':app.disponivel?'Pasta compartilhada · app/'+app.id:'Cópia local'],['Instalação',app.modo || 'Disponível para instalar'],['Versão instalada',app.git_instalado?.versao || 'Sem versão declarada'],['Versão no catálogo',app.git?.versao || 'Sem versão declarada'],['Licença do aplicativo',p.licenca || 'Sem declaração individual no catálogo']];
+  for(const [label,item] of [['Versão disponível',app.git],['Versão em uso',app.git_instalado]]){
+    if(item?.commit) entries.push([label+' · GitHub',item.repositorio+' @ '+item.commit.slice(0,12)]);
+  }
+  if(p.uuid)entries.push(['UUID',p.uuid],['Serviços',p.servicos.join(', ')],['Dependências',p.dependencias.join(', ')||'Tribo OS'],['Permissões declaradas',p.permissoes.join(', ')||'Nenhuma']);
+  if(products[app.id]) entries.push(['Licença do projeto','BSD-2-Clause para o código do repositório Tribo OS. Os termos das marcas e artes estão pendentes de definição.']);
+  for(const [label,value] of entries) facts.append(el('dt',label),el('dd',value));
+  const bytes = el('dd','Calculando…');
+  facts.append(el('dt','Tamanho dos arquivos'),bytes);
+  section.append(facts);
+  if(app.modo){
+    const state=el('dd','Consultando…');
+    facts.append(el('dt','Módulo da API'),state);
+    fetch('/api/loja/apps/'+app.id+'/modulo').then(async r=>{
+      if(!r.ok)throw Error();
+      const data=await r.json();
+      state.textContent=[data.estado,data.erro].filter(Boolean).join(' · ');
+    }).catch(()=>{state.textContent='Indisponível';});
+  }
+  if(!app.modo && !app.disponivel){bytes.textContent='Disponível no GitHub';return;}
+  fetch('/api/loja/apps/'+app.id+'/tamanho').then(async r=>{
+    if(!r.ok) throw Error();
+    const {bytes:size,local}=await r.json();
+    const units=['B','KiB','MiB','GiB','TiB'];
+    const i=Math.min(units.length-1,Math.floor(Math.log2(Math.max(1,size))/10));
+    bytes.textContent=(size/1024**i).toLocaleString('pt-BR',{maximumFractionDigits:1})+' '+units[i]+(local?' · cópia instalada':' · pasta compartilhada');
+  }).catch(()=>{bytes.textContent='Indisponível';});
+}
+function draw(){
+  const ports=tab==='ports';
+  $('#ports').hidden=!ports;
+  if(ports){$('#components').hidden=true;$('#apps').hidden=true;section.hidden=true;if(!$('#ports').src)$('#ports').src='ports.html';return;}
+  const components=tab==='componentes';
+  $('#components').hidden=!components;$('#apps').hidden=components || !!selected;section.hidden=components || !selected;
+  if(components){if(!$('#components').src)$('#components').src='componentes.html';return;}
+  if(selected){const app=apps.find(a=>a.id===selected);if(app){drawDetails(app);return;}selected=null;return draw();}
+  const heading=$('#apps h1');heading.tabIndex=-1;heading.textContent=tab==='catalogo'?'Explorar':'Instalados';
+  const query=$('input').value.trim().toLocaleLowerCase();
+  const items=apps.filter(a=>tab==='catalogo'||a.modo);
+  const featured=items.find(a=>a.id==='uirapuru');
+  const feature=$('#feature');feature.replaceChildren();feature.hidden=!(featured && tab==='catalogo' && !query && category==='Todos');
+  if(!feature.hidden){
+    const copy=el('div'),p=product(featured);
+    copy.append(el('small',p.tipo),el('h2',p.nome),el('p',p.descricao),btn('Conhecer aplicativo',()=>show(featured.id)));
+    feature.append(copy,screen(featured));
+  }
+  const filters=$('#filters');filters.replaceChildren();
+  for(const c of ['Todos',...new Set(items.map(a=>product(a).categoria))]){
+    const b=btn(c,()=>{category=c;page=1;draw();});b.setAttribute('aria-pressed',String(c===category));filters.append(b);
+  }
+  const grid=$('#grid');grid.replaceChildren();
+  const matches=items.filter(app=>{
+    const p=product(app);
+    return (category==='Todos'||p.categoria===category) &&
+      [p.nome,p.tipo,p.categoria,p.descricao].join(' ').toLocaleLowerCase().includes(query);
+  });
+  const pages=Math.max(1,Math.ceil(matches.length/pageSize));
+  page=Math.min(page,pages);
+  const pager=$('#pager');
+  pager.replaceChildren();
+  if(pages>1){
+    const go=n=>{page=n;draw();$('#filters').scrollIntoView({block:'start'});};
+    const prev=btn('Anterior',()=>go(page-1)), next=btn('Próxima',()=>go(page+1));
+    prev.disabled=page===1;next.disabled=page===pages;
+    pager.append(prev,el('span',page+' de '+pages+' · '+matches.length+' aplicativos'),next);
+  }
+  for(const app of matches.slice((page-1)*pageSize,page*pageSize)){
+    const p=product(app);
+    const card=btn('',()=>show(app.id),'product');
+    const copy=el('div');copy.append(el('small',p.tipo),el('h2',p.nome));
+    card.append(icon(app),copy,el('p',p.descricao),el('span',app.modo || 'Ver detalhes','link'));grid.append(card);
+  }
+  if(!grid.children.length) grid.textContent=query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
+}
+async function act(app,action){
+  if(action==='abrir'){
+    if(parent!==self) parent.postMessage({type:'saci:abrir-web',id:app.id},location.origin);
+    else window.open(media+(app.modo==='desenvolvimento'?'/live':'')+'/app/'+app.id+'/index.html','_blank','noopener');
+    return;
+  }
+  busy=true;draw();const status=$('[role=status]');status.textContent='Aplicando alteração…';
+  try{await load('/'+app.id+'/'+action,'POST');
+  parent.postMessage({type:'tribo:catalog-changed',id:app.id,action},location.origin);
+  status.textContent={git:'Aplicativo instalado pelo catálogo Git.',instalar:'Aplicativo instalado.','usar-copia':'Cópia instalada selecionada.',vincular:'Pasta vinculada. A interface acompanha as alterações nos arquivos.',remover:'Aplicativo removido.'}[action];}
+  catch(e){status.textContent=e.message;}finally{busy=false;draw();}
+}
+$('#sync-git').onclick=async()=>{const b=$('#sync-git');b.disabled=true;try{await load('/sincronizar','POST');draw();$('[role=status]').textContent='Catálogo Git atualizado.';}catch(e){$('[role=status]').textContent=e.message;}finally{b.disabled=false;}};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{$('[role=status]').textContent=e.message;});tab=b.dataset.tab;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');$('[role=status]').textContent='';draw();});
+$('input').oninput=()=>{page=1;draw();};
+try{const response=await fetch('produtos.json');if(!response.ok)throw Error('Não foi possível ler as fichas dos aplicativos.');products=await response.json();await load();draw();if(!apps.some(a=>a.git))$('#sync-git').click();}catch(e){$('[role=status]').textContent=e.message;}
+
+window.addEventListener('message', event=>{
+  if(event.origin===location.origin && [$('#ports')?.contentWindow,$('#components')?.contentWindow].includes(event.source) &&
+     event.data?.type==='saci:abrir-nativo') parent.postMessage(event.data,location.origin);
+});

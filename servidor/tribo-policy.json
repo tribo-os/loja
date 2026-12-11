@@ -1,0 +1,23 @@
+{
+  "mounts": {
+    "tribo-os--8eba6dd7f1bd48818b8fdc5072cee5aa": "saci",
+    "tribo-os--2dcf40fce3594620abee5b001143aa4a": "discos"
+  },
+  "owners": {
+    "app.store": "tribo-os--1d896a7847da4ce6a3f21f912ba36992",
+    "system.dashboard": "tribo-os--fcfbafefb57c4302b431c381c07decba",
+    "storage.manager": "tribo-os--2dcf40fce3594620abee5b001143aa4a",
+    "development.ide": "tribo-os--a20bfd7463a04d7eae27f99e0e46a611",
+    "audio.player": "tribo-os--70e8272569b3451abaae042081f708f8",
+    "system.settings": "tribo-os--8e6f7fc32da7419b9ee162a591b4b1b6",
+    "workspace.files": "tribo-os--8eba6dd7f1bd48818b8fdc5072cee5aa",
+    "media.music": "tribo-os--8eba6dd7f1bd48818b8fdc5072cee5aa",
+    "image.editor": "tribo-os--d97520ece1af46e783f08ede4d247f91",
+    "video.player": "tribo-os--a72ba7974f81462b8d34e50cecdf6cc5",
+    "audio.library": "tribo-os--26ae2bf23b624141ad2f3f7a54d108c6",
+    "system.diagnostics": "tribo-os--aed0a3d6024a4f99afed716f3a34a443",
+    "shell.terminal": "tribo-os--46e84829dab14474aef30cfd8e479756",
+    "mail.client": "tribo-os--0994a33d769446219139ab86a46902b2"
+  },
+  "account_service": "workspace.files"
+}

@@ -1,0 +1,233 @@
+"""Development source tree (read-only) and installed web apps (separate origin)."""
+from pathlib import Path
+from tempfile import mkdtemp
+import os
+import re
+import shutil
+import threading
+
+from fastapi import FastAPI, APIRouter, HTTPException, Request
+from starlette.staticfiles import StaticFiles
+from starlette.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
+import hashlib
+from store import check_local
+import domain_modules
+import git_catalog
+import tribo_registry as registry
+import json
+from anyio import from_thread
+
+SHARE = Path('/mnt/saci-apps')
+INSTALLED = Path('/var/db/saci-webapps')
+UI = Path(__file__).resolve().parent/'ui'
+VALID = re.compile(r'[a-z][a-z0-9-]{0,47}')
+RESERVED = {'paje','loja','curupira'}
+lock = threading.Lock()
+router = APIRouter(prefix='/api/loja/apps')
+
+
+def valid(ident):
+    return VALID.fullmatch(ident) and ident not in RESERVED
+
+
+def catalog():
+    source = SHARE/'app'
+    available = {p.name for p in source.iterdir() if valid(p.name) and not p.is_symlink()
+                 and (p/'index.html').is_file()} if source.is_dir() else set()
+    installed = {p.name for p in INSTALLED.iterdir() if valid(p.name) and (p/'index.html').is_file()} if INSTALLED.exists() else set()
+    linked = {p.stem for p in INSTALLED.glob('*.link') if valid(p.stem)}
+    remote = git_catalog.entries(INSTALLED)
+    apps = []
+    for key in sorted(available | installed | linked | remote.keys()):
+        receipt = INSTALLED/key/'.origem-git.json'
+        installed_git = json.loads(receipt.read_text()) if key in installed and receipt.is_file() else None
+        entry = remote.get(key)
+        if entry and entry.get('tipo')=='sistema':
+            continue
+        apps.append({'id':key,'nome':(entry or installed_git or {}).get('nome',key.capitalize()),
+                     'base':key in registry.POLICY['mounts'].values(),'disponivel':key in available,'git':entry,'git_instalado':installed_git,'copia_instalada':key in installed,
+                     'modo':'desenvolvimento' if key in linked else 'instalado' if key in installed else None})
+    return {'compartilhado':source.is_dir(),'apps':apps}
+
+
+@router.post('/sincronizar')
+def sync_catalog(request: Request):
+    check_local(request)
+    with lock:
+        git_catalog.refresh(INSTALLED)
+        return catalog()
+
+
+@router.get('')
+def list_apps(request: Request):
+    check_local(request)
+    return catalog()
+
+
+@router.get('/{ident}/modulo')
+async def module_status(ident: str, request: Request):
+    check_local(request)
+    return await domain_modules.status(ident)
+
+
+@router.get('/{ident}/tamanho')
+def app_size(ident: str, request: Request):
+    check_local(request)
+    if not valid(ident):
+        raise HTTPException(404)
+    local = INSTALLED/ident
+    shared = SHARE/'app'/ident
+    root = local if local.is_dir() else shared
+    if not root.is_dir() or (root == shared and root.is_symlink()):
+        raise HTTPException(404)
+    size = 0
+    for directory, dirs, files in os.walk(root):
+        for name in files:
+            path = Path(directory)/name
+            if not path.is_symlink():
+                try:
+                    size += path.stat().st_size
+                except FileNotFoundError:
+                    pass
+    return {'bytes': size, 'local': root == local}
+
+
+@router.post('/{ident}/{action}')
+def manage(ident: str, action: str, request: Request):
+    check_local(request)
+    if not valid(ident) or action not in ('git','vincular','usar-copia','remover'):
+        raise HTTPException(404)
+    with lock:
+        INSTALLED.mkdir(mode=0o755, parents=True, exist_ok=True)
+        dest = INSTALLED/ident
+        marker = INSTALLED/(ident+'.link')
+        old = dest.resolve() if dest.is_symlink() else None
+        src = SHARE/'app'/ident
+        if action in ('instalar','vincular') and (src.is_symlink() or not (src/'index.html').is_file()):
+            raise HTTPException(409, 'Aplicativo indisponível na pasta compartilhada.')
+        if action in ('instalar','vincular','usar-copia') and getattr(request.state,'tribo_admin',''):
+            raise HTTPException(403,'Desenvolvimento apenas no console local.')
+        if action=='remover' and ident in registry.POLICY['mounts'].values():
+            raise HTTPException(409,'Componente da instalação base.')
+        if action == 'git':
+            stage = Path(mkdtemp(prefix='.versao-', dir=INSTALLED))
+            temp_link = INSTALLED/(ident+'.novo')
+            try:
+                entry = git_catalog.entries(INSTALLED).get(ident)
+                if not entry:
+                    raise HTTPException(404,'Aplicativo ausente no índice Git.')
+                if entry.get('tipo')=='sistema':
+                    raise HTTPException(409,'Componente atualizado pela distribuição.')
+                if 'publicador' in entry:
+                    registry.check_dependencies(INSTALLED,entry)
+                git_catalog.unpack(ident,entry,stage)
+                if any(p.is_symlink() for p in stage.rglob('*')):
+                    raise HTTPException(422,'O aplicativo contém links simbólicos.')
+                # Files copied from the host are served by the unprivileged local web server.
+                stage.chmod(0o755)
+                for p in stage.rglob('*'): p.chmod(0o755 if p.is_dir() else 0o644)
+                temp_link.unlink(missing_ok=True)
+                temp_link.symlink_to(stage.name)
+                if dest.is_dir() and not dest.is_symlink():
+                    previous=INSTALLED/('.anterior-'+ident)
+                    if previous.exists():
+                        raise HTTPException(409,'Cópia anterior já existente.')
+                    os.rename(dest,previous)
+                    try:
+                        os.replace(temp_link,dest)
+                    except BaseException:
+                        os.rename(previous,dest)
+                        raise
+                else:
+                    os.replace(temp_link,dest)
+            except BaseException:
+                shutil.rmtree(stage,ignore_errors=True)
+                raise
+            marker.unlink(missing_ok=True)
+        elif action == 'vincular':
+            marker.touch()
+        elif action == 'usar-copia':
+            if not (dest/'index.html').is_file():
+                raise HTTPException(409, 'Não há cópia instalada.')
+            marker.unlink(missing_ok=True)
+        else:
+            marker.unlink(missing_ok=True)
+            dest.unlink(missing_ok=True)
+        if action in ('instalar','git','remover') and old is not None and old.parent == INSTALLED and old.name.startswith('.versao-'):
+            shutil.rmtree(old)
+    from_thread.run(domain_modules.invalidate, ident)
+    return catalog()
+
+
+def frontend_revision(root):
+    digest = hashlib.sha256()
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('node_modules','__pycache__'))
+        for name in sorted(files):
+            path = Path(directory)/name
+            if path.suffix.lower() not in ('.js','.mjs','.html','.css','.json','.svg','.py') or path.is_symlink():
+                continue
+            try:
+                content = path.read_bytes()
+            except FileNotFoundError:
+                continue
+            digest.update(os.fsencode(path.relative_to(root)) + b'\0' + hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+LIVE_SCRIPT = """<script type="module">
+const endpoint = location.pathname.split('/').slice(0,4).join('/') + '/.revisao';
+const revision = '__PAJE_REVISION__';
+async function poll(){
+  try {
+    const response = await fetch(endpoint, {cache:'no-store'});
+    if(response.ok){
+      const current = await response.json();
+      if(revision && current !== revision) {location.reload();return;}
+
+    }
+  } catch { /* Share temporarily unavailable. */ } finally {setTimeout(poll,2000);}
+}
+poll().catch(()=>{});
+</script>"""
+
+
+class WebFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        parts = Path(path).parts
+        is_live = scope.get('path','').startswith('/live/app/') or scope.get('root_path','').endswith('/live/app')
+        if is_live and len(parts)==2 and parts[1]=='.revisao' and valid(parts[0]):
+            root = Path(self.directory)/parts[0]
+            if root.is_symlink() or not root.is_dir():
+                raise HTTPException(404)
+            revision = await run_in_threadpool(frontend_revision, root)
+            return JSONResponse(revision, headers={'Cache-Control':'no-store'})
+        if len(parts)>1 and ('servidor' in parts or any(part.startswith('.') for part in parts)
+                             or path.endswith(('.py','.pyc','requirements.txt'))):
+            raise HTTPException(404)
+        if is_live:
+            scope = dict(scope, headers=[(key,value) for key,value in scope['headers']
+                                         if key not in (b'if-none-match', b'if-modified-since')])
+        response = await super().get_response(path,scope)
+        if response.status_code==200 and hasattr(response,'path') and Path(response.path).suffix.lower()=='.html':
+            # These pages always open in a Pajé window. Use its title bar.
+            html = Path(response.path).read_text(encoding='utf-8')
+            html = html.replace('</head>', '<link rel="stylesheet" href="/shell/embedded.css"></head>',1)
+            html = re.sub(r'<html(?=[\s>])','<html data-paje-embedded="true"',html,count=1,flags=re.I)
+            if is_live:
+                revision = await run_in_threadpool(frontend_revision, Path(self.directory)/parts[0])
+                html += LIVE_SCRIPT.replace('__PAJE_REVISION__', revision)
+            response = HTMLResponse(html)
+        response.headers['Cache-Control']='no-store'
+        return response
+
+
+static = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+# Optional mount: absence of the share must never prevent booting the desktop.
+for url, directory in [('/app', INSTALLED),('/live/app', SHARE/'app'),
+                       ('/shell',UI/'app/paje/css')]:
+    static.mount(url, WebFiles(directory=str(directory),check_dir=False))
+for name in ['paje-ui','paje-branding']:
+    static.mount('/live/'+name,StaticFiles(directory=str(UI/name),check_dir=False))
+    static.mount('/'+name,StaticFiles(directory=str(UI/name),check_dir=False))
