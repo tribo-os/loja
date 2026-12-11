@@ -2,6 +2,10 @@
 import tribo_registry as registry
 import subprocess
 import hashlib
+import logging
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -27,10 +31,35 @@ def repository():
     return name
 
 
-def open_source(path):
+def registry_revision():
+    if WORKTREE is not None:
+        return None
+    url = f'https://api.github.com/repos/{repository()}/git/ref/heads/main'
+    with open_url(Request(url, headers={'Accept':'application/vnd.github+json','Cache-Control':'no-cache'})) as response:
+        commit = json.loads(read_index(response))['object']['sha']
+    if not re.fullmatch(r'[a-f0-9]{40}', commit):
+        raise ValueError('Revisão do registro inválida.')
+    return commit
+
+
+def open_url(url):
+    for attempt in range(3):
+        try:
+            return urlopen(url, timeout=20)
+        except HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt==2:
+                raise
+            error.close()
+        except (TimeoutError, URLError):
+            if attempt==2:
+                raise
+        time.sleep(0.5 * 2**attempt)
+
+
+def open_source(path, revision=None):
     if WORKTREE is not None:
         return (WORKTREE/path).open('rb')
-    return urlopen(f'https://raw.githubusercontent.com/{repository()}/main/{path}', timeout=30)
+    return github_file(repository(), revision or 'main', path)
 
 
 def entries(root):
@@ -49,14 +78,19 @@ def read_index(stream):
 def github_file(repo, ref, path):
     if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', repo) or '..' in repo:
         raise ValueError('Repositório inválido.')
-    return urlopen(f'https://raw.githubusercontent.com/{repo}/{ref}/{path}', timeout=30)
+    try:
+        return open_url(f'https://raw.githubusercontent.com/{repo}/{ref}/{path}')
+    except (OSError, TimeoutError):
+        # The contents API also serves a freshly pushed commit while raw CDN caches converge.
+        api = f'https://api.github.com/repos/{repo}/contents/{path}?ref={ref}'
+        return open_url(Request(api, headers={'Accept':'application/vnd.github.raw+json'}))
 
 
-def publisher_apps():
+def publisher_apps(revision):
     config = json.loads(SOURCE.read_text())
     if not config.get('publicadores'):
         return
-    registry = json.loads(read_index(open_source('publicadores.json')))
+    registry = json.loads(read_index(open_source('publicadores.json', revision)))
     if registry.get('versao') != 1 or not isinstance(registry.get('publicadores'), list):
         raise ValueError('Cadastro de publicadores inválido.')
     owners = set()
@@ -97,7 +131,8 @@ def publisher_apps():
 
 def refresh(root):
     try:
-        with open_source('aplicativos.json') as stream:
+        revision = registry_revision()
+        with open_source('aplicativos.json', revision) as stream:
             raw = stream.read(2**20+1)
         if len(raw)>2**20:
             raise ValueError('Índice grande demais.')
@@ -107,7 +142,7 @@ def refresh(root):
         if json.loads(SOURCE.read_text()).get('signed_only') and data['apps']:
             raise ValueError('O registro central não distribui pacotes sem assinatura.')
         indexed = {}
-        for app, origin in [*((item, {}) for item in data['apps']), *publisher_apps()]:
+        for app, origin in [*((item, {}) for item in data['apps']), *publisher_apps(revision)]:
             ident = app['id']
             if not ID.fullmatch(ident) or ident in ('loja','paje') or ident in indexed:
                 raise ValueError('Identificador inválido ou repetido.')
@@ -129,6 +164,7 @@ def refresh(root):
             json.dump(indexed,out,ensure_ascii=False)
         os.replace(out.name,root/'.catalogo-git.json')
     except (AttributeError,KeyError,TypeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+        logging.getLogger(__name__).warning('Falha ao sincronizar catálogo: %s', exc)
         raise HTTPException(502,'Não foi possível sincronizar o índice Git. O catálogo anterior continua disponível.') from exc
 
 
