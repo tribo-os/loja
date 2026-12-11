@@ -1,3 +1,4 @@
+import {appIcon} from './icones.js';
 const $ = selector => document.querySelector(selector);
 const media = 'http://127.0.0.1:'+(location.port==='8765'?'8766':'8001');
 let tab='catalogo', apps=[], shared=false, busy=false;
@@ -34,6 +35,8 @@ function product(app) {
   return products[app.id] || {nome:app.nome,categoria:'Outros',tipo:'Aplicativo web',descricao:'Descrição ainda não publicada.',recursos:[],requisitos:'Requisitos ainda não informados.'};
 }
 function icon(app) {
+  const src=appIcon(app);
+  if(src){const img=new Image();img.alt='';img.className='icon';img.src=src;return img;}
   const fallback=el('span',product(app).nome[0],'mark');
   if(app.externo?.id==='firefox'){const img=new Image();img.className='icon';img.alt='';img.src='/app/paje/icons/system/apps/firefox.png';img.onerror=()=>img.replaceWith(fallback);return img}
   if(location.protocol==='https:' || app.externo || app.id==='jurupari' || (app.git && !app.modo)) return fallback;
@@ -66,7 +69,7 @@ function drawDetails(app){
     return;
   }
   const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
-  if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir cópia instalada','abrir');
+  if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
   if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar pelo Git':'Instalar do Git','git');
   
   if(location.protocol!=='https:' && app.disponivel && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
