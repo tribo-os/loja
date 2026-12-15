@@ -55,7 +55,15 @@ async function browse(){
 }
 const appId=id=>id==='firefox'?'firefox':'port-'+id;
 function bytes(n){return Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(n/1048576)+' MiB';}
-async function details(id){
+function confirmAction(operation){
+  const form=$('install');
+  form.dataset.operation=operation;
+  form.querySelector('button').textContent=({instalar:'Instalar',atualizar:'Atualizar',remover:'Remover'})[operation]+' '+selected.name;
+  form.hidden=false;
+  $('password').focus();
+}
+async function details(id,operation){
+  clearTimeout(pollTimer);
   const seq=++sequence;
   try{
     const [r,apps]=await Promise.all([get('/api/loja/ports/'+encodeURIComponent(id)),get('/api/loja/nativos')]);
@@ -73,34 +81,58 @@ async function details(id){
       $('caption').textContent=r.caption || 'Interface do aplicativo';$('shot').src='/api/loja/ports/'+encodeURIComponent(r.id)+'/preview';
     }else {$('shot').removeAttribute('src');$('caption').textContent='Identidade do aplicativo · '+r.category;}
     const ready=apps.some(a=>a.id===appId(id)&&a.instalado);
+    for(const [key,op] of [['update','atualizar'],['remove','remover']]){
+      $(key).hidden=!ready || id==='firefox';$(key).onclick=()=>confirmAction(op);
+    }
     $('action').disabled=false;$('action').textContent=ready?'Abrir':'Instalar';
     $('action').onclick=()=>{if(ready)parent.postMessage({type:'saci:abrir-nativo',id:appId(id)},location.origin);
-      else{$('install').hidden=false;$('password').focus();}};
-    $('title').focus();scrollTo(0,0);
+      else confirmAction('instalar');};
+    if(ready && id!=='firefox' && ['atualizar','remover'].includes(operation))confirmAction(operation);else $('title').focus();scrollTo(0,0);
     const status=await get('/api/loja');
     if(seq===sequence && status.previa){$('action').disabled=true;$('action').textContent='Instalação disponível no FreeBSD';}
-    if(seq===sequence && status.estado?.fase==='instalando' && status.estado.componentes?.includes('port:'+id))watch(id);
+    if(seq===sequence && status.estado?.componentes?.includes('port:'+id)){
+      showOperation(status.estado);
+      if(status.estado.fase==='instalando')pollTimer=setTimeout(()=>watch(id,seq),1500);
+    }
   }catch(e){if(seq===sequence)$('message').textContent=e.message;}
 }
-async function watch(id){
-  if(selected?.id!==id)return;
+function showOperation(state){
+  const running=state.fase==='instalando';
+  const labels={instalar:'Instalação',atualizar:'Atualização',remover:'Remoção'};
+  const phase={pronto:'concluída',erro:'com erro',interrompido:'interrompida'};
+  const operation=labels[state.operacao] || 'Operação';
+  $('progress').hidden=false;
+  for(const key of ['action','update','remove'])$(key).disabled=running;
+  $('stage').textContent=running ? (state.titulo || operation+' em andamento') : operation+' '+(phase[state.fase] || state.fase);
+  $('log').textContent=[state.log,state.mensagem].filter(Boolean).join('\n');
+  const bar=$('progress').querySelector('progress');
+  bar.hidden=!running;
+  if(state.total){bar.max=state.total;bar.value=state.etapa || 0;}
+  else bar.removeAttribute('value');
+}
+async function watch(id,seq=sequence){
+  if(seq!==sequence || selected?.id!==id)return;
   try{
-    const data=await get('/api/loja');if(selected?.id!==id)return;
-    const state=data.estado;$('progress').hidden=false;$('action').disabled=state.fase==='instalando';
-    $('stage').textContent=state.titulo || state.mensagem || 'Instalação';$('log').textContent=data.log || '';
-    const bar=$('progress').querySelector('progress');if(state.total){bar.max=state.total;bar.value=state.etapa || 0;}
-    if(state.fase==='instalando')pollTimer=setTimeout(()=>watch(id),1500);
-    else if(state.fase==='pronto'){await details(id);$('message').textContent='Aplicativo instalado.';}
-    else $('message').textContent=state.mensagem || 'Confira o log da instalação.';
-  }catch(e){$('message').textContent=e.message;pollTimer=setTimeout(()=>watch(id),3000);}
+    const data=await get('/api/loja');
+    if(seq!==sequence || selected?.id!==id)return;
+    if(!data.estado?.componentes?.includes('port:'+id)){await details(id);return;}
+    showOperation(data.estado);
+    if(data.estado.fase==='instalando')pollTimer=setTimeout(()=>watch(id,seq),1500);
+    else await details(id);
+  }catch(e){
+    if(seq!==sequence || selected?.id!==id)return;
+    $('message').textContent=e.message;
+    pollTimer=setTimeout(()=>watch(id,seq),3000);
+  }
 }
 $('install').onsubmit=async e=>{
   e.preventDefault();if(!selected)return;const id=selected.id;const button=e.currentTarget.querySelector('button');button.disabled=true;
-  try{await get('/api/loja/instalar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({componentes:['port:'+id],senha:$('password').value})});
+  try{await get($('install').dataset.operation==='instalar'?'/api/loja/instalar':'/api/loja/gerenciar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({componentes:['port:'+id],operacao:$('install').dataset.operation,senha:$('password').value})});
     $('install').hidden=true;await watch(id);
   }catch(e){$('message').textContent=e.message;}finally{$('password').value='';button.disabled=false;}
 };
 $('query').oninput=()=>{page=1;clearTimeout(timer);timer=setTimeout(browse,150);};
 $('category').onchange=()=>{page=1;browse();};
 $('back').onclick=browse;
-browse();
+const params=new URLSearchParams(location.search);
+if(params.has('app'))details(params.get('app'),params.get('operation'));else browse();

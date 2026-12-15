@@ -10,9 +10,9 @@
 </section>
 <section id="product" hidden><button class="back" id="back">‹ Todos os aplicativos</button>
 <header class="identity"><div id="badge"></div><div><small id="kind"></small><h1 id="title" tabindex="-1"></h1><p id="summary"></p></div></header>
-<div class="actions"><button id="action"></button></div>
-<form id="install" hidden><label>Senha da conta do Saci <input type="password" required autocomplete="current-password" id="password"></label><button>Confirmar instalação</button></form>
-<section id="progress" hidden><strong id="stage"></strong><progress></progress><details><summary>Log da instalação</summary><pre id="log"></pre></details></section>
+<div class="actions"><button id="action"></button><button id="update" hidden>Atualizar</button><button id="remove" hidden>Remover</button></div>
+<form id="install" hidden><label>Senha da conta do Tribo <input type="password" required autocomplete="current-password" id="password"></label><button>Confirmar instalação</button></form>
+<section id="progress" hidden><strong id="stage"></strong><progress></progress><details open><summary>Log da operação</summary><pre id="log"></pre></details></section>
 <figure id="figure" hidden><div id="cover"></div><img id="shot" alt=""><figcaption id="caption"></figcaption></figure>
 <h2>Sobre o aplicativo</h2><p id="description"></p><h2>Detalhes do pacote</h2><dl id="facts"></dl>
 </section><p id="message" role="status"></p>

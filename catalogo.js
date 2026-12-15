@@ -31,7 +31,7 @@ function product(app) {
   if(app.externo) return {nome:app.nome,tipo:'Aplicativo gráfico FreeBSD',categoria:'Aplicativos gráficos',
     descricao:app.externo.descricao,recursos:[],requisitos:'Sessão Xpra local'};
   const git=app.git || app.git_instalado;
-  if(git) return {...git,tipo:"Aplicativo web",recursos:[],requisitos:"As dependências do módulo são verificadas pela API ao abrir."};
+  if(git) return {...git,tipo:"Aplicativo web",recursos:[],requisitos:"A Loja verifica as dependências Python antes de ativar a versão."};
   return products[app.id] || {nome:app.nome,categoria:'Outros',tipo:'Aplicativo web',descricao:'Descrição ainda não publicada.',recursos:[],requisitos:'Requisitos ainda não informados.'};
 }
 function icon(app) {
@@ -64,20 +64,38 @@ function drawDetails(app){
       $('#components').src='componentes.html?selecionar='+encodeURIComponent(app.id);
     };
     actions.append(btn(app.modo?'Abrir':'Instalar',app.modo?open:install));
+    if(app.modo && app.externo.id.startsWith('port-')){
+      for(const [label,operation] of [['Atualizar','atualizar'],['Remover','remover']]){
+        actions.append(btn(label,()=>{
+          document.querySelector('[data-tab=ports]').click();
+          $('#ports').src='ports.html?'+new URLSearchParams({app:app.externo.pacote,operation});
+        }));
+      }
+    }
     section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'),el('h2','Pacotes do FreeBSD'),
       el('p',app.externo.pacote+' · Xpra · WebSocket local'));
     return;
   }
   const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
   if(location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
-    action('Abrir no totem','abrir-remoto');
+    action('Abrir','abrir-remoto');
   if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
-  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar pelo Git':'Instalar do Git','git');
+  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar':'Instalar do Git','git');
   
   if(location.protocol!=='https:' && app.disponivel && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
   if(app.modo==='desenvolvimento' && app.copia_instalada)action('Usar cópia instalada','usar-copia');
   if(app.modo && !app.base)action('Remover','remover');
   section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'));
+  if(app.erro_execucao){
+    const failure=app.erro_execucao;
+    section.append(el('h2','Falha durante o uso'),el('p',failure.motivo),
+      el('p','Última ocorrência: '+new Date(failure.quando).toLocaleString()+' · Versão '+(failure.versao || 'local')));
+  }
+  if(app.erro_instalacao){
+    const failure=app.erro_instalacao;
+    section.append(el('h2','Falha na instalação · '+failure.versao),el('p',failure.motivo));
+    if(app.git_instalado)section.append(el('p','Versão em uso: '+app.git_instalado.versao));
+  }
   if(p.publicador){
     const profile=el('section');
     const publisher=btn('Publicado por '+p.publicador,()=>{
@@ -163,7 +181,7 @@ function draw(){
     const p=product(app);
     const card=btn('',()=>show(app.id),'product');
     const copy=el('div');copy.append(el('small',p.tipo),el('h2',p.nome));
-    card.append(icon(app),copy,el('p',p.descricao),el('span',app.modo || 'Ver detalhes','link'));grid.append(card);
+    card.append(icon(app),copy,el('p',p.descricao),el('span',app.erro_instalacao?'Falha na instalação':app.erro_execucao?'Falha durante o uso':app.modo || 'Ver detalhes','link'));grid.append(card);
   }
   if(!grid.children.length) grid.textContent=query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
 }
@@ -172,12 +190,12 @@ async function act(app,action){
     if(busy)return;
     busy=true;draw();
     const status=$('[role=status]');
-    status.textContent='Abrindo no totem…';
+    status.textContent='Abrindo aplicativo…';
     try{
       const response=await fetch('/api/loja/apps/'+encodeURIComponent(app.id)+'/abrir',{method:'POST'});
       const data=await response.json();
-      if(!response.ok||!data.opened)throw Error(data.detail||'Não foi possível abrir no totem.');
-      status.textContent=app.nome+' aberto no totem.';
+      if(!response.ok||!data.opened)throw Error(data.detail||'Não foi possível abrir o aplicativo.');
+      status.textContent=app.nome+' aberto.';
     }catch(error){status.textContent=error.message;}
     finally{busy=false;draw();}
     return;
@@ -191,7 +209,7 @@ async function act(app,action){
   try{await load('/'+app.id+'/'+action,'POST');
   parent.postMessage({type:'tribo:catalog-changed',id:app.id,action},location.origin);
   status.textContent={git:'Aplicativo instalado pelo catálogo Git.',instalar:'Aplicativo instalado.','usar-copia':'Cópia instalada selecionada.',vincular:'Pasta vinculada. A interface acompanha as alterações nos arquivos.',remover:'Aplicativo removido.'}[action];}
-  catch(e){status.textContent=e.message;}finally{busy=false;draw();}
+  catch(e){status.textContent=e.message;await load().catch(()=>{});}finally{busy=false;draw();}
 }
 $('#sync-git').onclick=async()=>{const b=$('#sync-git');b.disabled=true;try{await load('/sincronizar','POST');draw();$('[role=status]').textContent='Catálogo Git atualizado.';}catch(e){$('[role=status]').textContent=e.message;}finally{b.disabled=false;}};
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{$('[role=status]').textContent=e.message;});tab=b.dataset.tab;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');$('[role=status]').textContent='';draw();});

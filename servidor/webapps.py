@@ -1,6 +1,8 @@
 """Development source tree (read-only) and installed web apps (separate origin)."""
 from pathlib import Path
-from tempfile import mkdtemp
+from importlib.metadata import PackageNotFoundError, version
+from packaging.requirements import InvalidRequirement, Requirement
+from tempfile import NamedTemporaryFile, mkdtemp
 import os
 import re
 import shutil
@@ -33,6 +35,39 @@ def valid(ident):
     return VALID.fullmatch(ident) and ident not in RESERVED
 
 
+def validate_python_dependencies(stage):
+    if not (stage / 'paje.json').is_file():
+        return
+    requirements = stage / 'requirements.txt'
+    if not requirements.is_file():
+        raise ValueError('Falta o arquivo requirements.txt do módulo Python.')
+    for line in requirements.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        try:
+            requirement = Requirement(line)
+        except InvalidRequirement as exc:
+            raise ValueError(f'Requisito Python inválido: {line}') from exc
+        if requirement.marker and not requirement.marker.evaluate():
+            continue
+        if requirement.url or requirement.extras:
+            raise ValueError(f'Requisito Python sem suporte: {line}')
+        try:
+            installed = version(requirement.name)
+        except PackageNotFoundError as exc:
+            raise ValueError(f'{line}: biblioteca ausente no sistema.') from exc
+        if installed not in requirement.specifier:
+            raise ValueError(f'{line}: a versão disponível é {installed}.')
+
+
+def record_dependency_error(path, entry, error):
+    with NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as out:
+        json.dump({'versao': entry.get('versao'), 'commit': entry.get('commit'),
+                   'motivo': str(error)}, out, ensure_ascii=False)
+    os.replace(out.name, path)
+
+
 def catalog():
     source = SHARE/'app'
     available = {p.name for p in source.iterdir() if valid(p.name) and not p.is_symlink()
@@ -45,9 +80,22 @@ def catalog():
         receipt = INSTALLED/key/'.origem-git.json'
         installed_git = json.loads(receipt.read_text()) if key in installed and receipt.is_file() else None
         entry = remote.get(key)
+        error_path = INSTALLED / ('.erro-' + key + '.json')
+        try:
+            failed = json.loads(error_path.read_text())
+        except (OSError, ValueError):
+            failed = None
         if entry and entry.get('tipo')=='sistema':
             continue
-        apps.append({'id':key,'nome':(entry or installed_git or {}).get('nome',key.capitalize()),
+        runtime_error = None
+        if key in installed and key not in linked:
+            try:
+                report = json.loads((INSTALLED / ('.execucao-' + key + '.json')).read_text())
+                if report.get('revisao') == str((INSTALLED / key).resolve()):
+                    runtime_error = {k: report.get(k) for k in ('versao','quando','motivo')}
+            except (OSError, ValueError):
+                pass
+        apps.append({'erro_execucao':runtime_error,'erro_instalacao':failed,'id':key,'nome':(entry or installed_git or {}).get('nome',key.capitalize()),
                      'base':key in registry.POLICY['mounts'].values(),'disponivel':key in available,'git':entry,'git_instalado':installed_git,'copia_instalada':key in installed,
                      'modo':'desenvolvimento' if key in linked else 'instalado' if key in installed else None})
     return {'compartilhado':source.is_dir(),'apps':apps}
@@ -136,12 +184,17 @@ async def launch_on_device(ident: str, request: Request):
         raise HTTPException(403)
     stamp = generation(name)
     if not stamp or stamp != getattr(request.state,'tribo_generation',None):
-        raise HTTPException(409,'Entre novamente com a conta da sessão desbloqueada do totem.')
-    if not valid(ident):
-        raise HTTPException(404)
-    app = next((a for a in catalog()['apps'] if a['id']==ident),None)
-    if not app or app['modo']!='instalado' or not app['git_instalado']:
-        raise HTTPException(409,'Aplicativo indisponível no totem.')
+        raise HTTPException(409,'Entre novamente com a conta da sessão desbloqueada do computador.')
+    if ident.startswith('externo-'):
+        from store import graphical_apps
+        if not any(item['id'] == ident[len('externo-'):] and item['instalado'] for item in graphical_apps(request)):
+            raise HTTPException(409, 'Aplicativo gráfico indisponível neste computador.')
+    elif ident != 'loja':
+        if not valid(ident):
+            raise HTTPException(404)
+        app = next((a for a in catalog()['apps'] if a['id']==ident),None)
+        if not app or app['modo']!='instalado' or not app['git_instalado']:
+            raise HTTPException(409,'Aplicativo indisponível neste computador.')
     if _launch:
         raise HTTPException(409,'Já existe uma abertura em andamento.')
     ticket = secrets.token_hex(16)
@@ -149,10 +202,10 @@ async def launch_on_device(ident: str, request: Request):
     _launch[ticket] = dict(id=ident, stamp=stamp, taken=False, result=result)
     try:
         if not await asyncio.wait_for(result,timeout=8) or generation(name)!=stamp:
-            raise HTTPException(409,'O totem não abriu a janela.')
+            raise HTTPException(409,'O desktop não abriu a janela.')
         return {'opened':True,'id':ident}
     except asyncio.TimeoutError:
-        raise HTTPException(504,'O desktop do totem não confirmou a abertura.')
+        raise HTTPException(504,'O desktop não confirmou a abertura.')
     finally:
         _launch.pop(ticket,None)
 
@@ -164,6 +217,7 @@ def manage(ident: str, action: str, request: Request):
         raise HTTPException(404)
     with lock:
         INSTALLED.mkdir(mode=0o755, parents=True, exist_ok=True)
+        error_path = INSTALLED / ('.erro-' + ident + '.json')
         dest = INSTALLED/ident
         marker = INSTALLED/(ident+'.link')
         old = dest.resolve() if dest.is_symlink() else None
@@ -188,6 +242,11 @@ def manage(ident: str, action: str, request: Request):
                 git_catalog.unpack(ident,entry,stage)
                 if any(p.is_symlink() for p in stage.rglob('*')):
                     raise HTTPException(422,'O aplicativo contém links simbólicos.')
+                try:
+                    validate_python_dependencies(stage)
+                except ValueError as error:
+                    record_dependency_error(error_path, entry, error)
+                    raise HTTPException(422, str(error)) from error
                 # Files copied from the host are served by the unprivileged local web server.
                 stage.chmod(0o755)
                 for p in stage.rglob('*'): p.chmod(0o755 if p.is_dir() else 0o644)
@@ -218,6 +277,8 @@ def manage(ident: str, action: str, request: Request):
         else:
             marker.unlink(missing_ok=True)
             dest.unlink(missing_ok=True)
+        if action in ('git','remover'):
+            error_path.unlink(missing_ok=True)
         if action in ('instalar','git','remover') and old is not None and old.parent == INSTALLED and old.name.startswith('.versao-'):
             shutil.rmtree(old)
     from_thread.run(domain_modules.invalidate, ident)

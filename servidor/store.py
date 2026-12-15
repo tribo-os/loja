@@ -136,11 +136,12 @@ def refresh(request: Request):
 class Selection(BaseModel):
     componentes: list[str]
     senha: SecretStr
+    operacao: str = "instalar"
 
 
-def install(selection, packages):
+def install(selection, packages, operation="instalar"):
     env = dict(os.environ, ASSUME_ALWAYS_YES='yes', GIT_TERMINAL_PROMPT='0')
-    progress = {'componentes': selection, 'etapa': 0,
+    progress = {'componentes': selection, 'operacao': operation, 'etapa': 0,
                 'total': 2 + int('ports' in selection) + int('linux' in selection)}
     try:
         with (ROOT/'instalacao.log').open('a') as log:
@@ -155,10 +156,17 @@ def install(selection, packages):
                 subprocess.run(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                check=True, timeout=3600, env=env)
             pkg = '/usr/sbin/pkg'
-            stage('Atualizando o índice de pacotes')
-            run(pkg,'update','-f')
-            stage('Instalando pacotes: '+', '.join(packages))
-            run(pkg,'install','-y',*packages)
+            if operation == 'remover':
+                package = packages[0]
+                if subprocess.check_output([pkg,'query','%rn',package],text=True).strip():
+                    raise ValueError('Outro pacote depende deste aplicativo.')
+                stage('Removendo '+package)
+                run(pkg,'delete','-y',package)
+            else:
+                stage('Atualizando o índice de pacotes')
+                run(pkg,'update','-f')
+                stage(('Atualizando ' if operation == 'atualizar' else 'Instalando ')+', '.join(packages))
+                run(pkg,'install','-y',*packages)
             if 'ports' in selection:
                 stage('Sincronizando a coleção de Ports')
                 git = '/usr/local/bin/git'
@@ -186,7 +194,7 @@ def install(selection, packages):
             target=Path('/var/db/saci-port-apps')
             previous=set(target.read_text().splitlines()) if target.exists() else set()
             with tempfile.NamedTemporaryFile(mode='w', dir=ROOT, delete=False) as f:
-                f.write('\n'.join(sorted(previous.union(added)))+'\n')
+                f.write('\n'.join(sorted(previous.difference(added) if operation=='remover' else previous.union(added)))+'\n')
             os.chmod(f.name,0o644)
             os.replace(f.name,target)
         write_json('concluido', True)
@@ -202,9 +210,12 @@ def install(selection, packages):
         busy.release()
 
 
+@router.post('/gerenciar', status_code=202)
 @router.post('/instalar', status_code=202)
 def start(request: Request, value: Selection):
     check_local(request)
+    if (request.url.path.endswith('/gerenciar')) != (value.operacao != 'instalar'):
+        raise HTTPException(422,'Operação incompatível com a rota.')
     items = {e['id']:e['pacotes'] for e in read_catalog()['componentes']}
     for key in value.componentes:
         if key.startswith('port:'):
@@ -214,6 +225,15 @@ def start(request: Request, value: Selection):
             items[key]=['xpra','py312-websockets',package]
     if not value.componentes or not set(value.componentes) <= items.keys():
         raise HTTPException(422,'Seleção inválida.')
+    if value.operacao not in ('instalar','atualizar','remover'):
+        raise HTTPException(422,'Operação inválida.')
+    if value.operacao != 'instalar':
+        key = value.componentes[0]
+        registered = Path('/var/db/saci-port-apps')
+        if (len(value.componentes)!=1 or not key.startswith('port:') or key[5:] in GRAPHICAL
+                or not registered.exists() or key[5:] not in registered.read_text().splitlines()):
+            raise HTTPException(409,'Escolha um aplicativo instalado pela Loja.')
+        items[key] = [key[5:]]
     owner = json.loads(Path('/etc/saci-setup.json').read_text())['account']['username']
     import crypt  # Provided by the Python 3.12 runtime on the FreeBSD image.
     password_hash = pwd.getpwnam(owner).pw_passwd
@@ -225,7 +245,7 @@ def start(request: Request, value: Selection):
         ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
         (ROOT/'instalacao.log').write_text('Preparando a instalação…\n')
         write_json('estado.json', {'fase':'instalando','componentes':value.componentes})
-        threading.Thread(target=install,args=(value.componentes,packages),daemon=True).start()
+        threading.Thread(target=install,args=(value.componentes,packages,value.operacao),daemon=True).start()
     except Exception:
         busy.release()
         raise
