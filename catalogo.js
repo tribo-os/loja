@@ -27,6 +27,14 @@ function el(tag, text, cls) {
 function btn(label, handler, cls) {
   const b=el('button',label,cls); b.onclick=handler; return b;
 }
+function formats(app){
+  const types=(app.git||app.git_instalado)?.mimeTypes;
+  return Array.isArray(types)?types.filter(x=>typeof x==='string'):[];
+}
+const handlers={Áudio:'audio/',Vídeo:'video/',Imagens:'image/',Documentos:'application/', 'Modelos 3D':'model/'};
+function supports(app,label){
+  return Object.hasOwn(handlers,label)&&formats(app).some(m=>m.startsWith(handlers[label])||(label==='Documentos'&&m.startsWith('text/')));
+}
 function product(app) {
   if(app.externo) return {nome:app.nome,tipo:'Aplicativo gráfico FreeBSD',categoria:'Aplicativos gráficos',
     descricao:app.externo.descricao,recursos:[],requisitos:'Sessão Xpra local'};
@@ -115,6 +123,7 @@ function drawDetails(app){
   for(const [label,item] of [['Versão disponível',app.git],['Versão em uso',app.git_instalado]]){
     if(item?.commit) entries.push([label+' · GitHub',item.repositorio+' @ '+item.commit.slice(0,12)]);
   }
+  if(formats(app).length)entries.push(['Abre arquivos',formats(app).join(', ')]);
   if(p.uuid)entries.push(['UUID',p.uuid],['Serviços',p.servicos.join(', ')],['Dependências',p.dependencias.join(', ')||'Tribo OS'],['Permissões declaradas',p.permissoes.join(', ')||'Nenhuma']);
   if(products[app.id]) entries.push(['Licença do projeto','BSD-2-Clause para o código do repositório Tribo OS. Os termos das marcas e artes estão pendentes de definição.']);
   for(const [label,value] of entries) facts.append(el('dt',label),el('dd',value));
@@ -158,14 +167,14 @@ function draw(){
     feature.append(copy,screen(featured));
   }
   const filters=$('#filters');filters.replaceChildren();
-  for(const c of ['Todos',...new Set(items.map(a=>product(a).categoria))]){
+  for(const c of ['Todos',...new Set([...items.map(a=>product(a).categoria),...Object.keys(handlers).filter(k=>items.some(a=>supports(a,k)))])]){
     const b=btn(c,()=>{category=c;page=1;draw();});b.setAttribute('aria-pressed',String(c===category));filters.append(b);
   }
   const grid=$('#grid');grid.replaceChildren();
   const matches=items.filter(app=>{
     const p=product(app);
-    return (category==='Todos'||p.categoria===category) &&
-      [p.nome,p.tipo,p.categoria,p.descricao].join(' ').toLocaleLowerCase().includes(query);
+    return (category==='Todos'||p.categoria===category||supports(app,category)) &&
+      [p.nome,p.tipo,p.categoria,p.descricao,...formats(app)].join(' ').toLocaleLowerCase().includes(query);
   });
   const pages=Math.max(1,Math.ceil(matches.length/pageSize));
   page=Math.min(page,pages);

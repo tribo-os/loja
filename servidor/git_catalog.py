@@ -154,6 +154,8 @@ def refresh(root):
             item = {k:app[k] for k in fields} | origin
             if origin:
                 item.update({k:app[k] for k in ('id','uuid','tipo','servicos','dependencias','permissoes','entrada','modulo')})
+                if 'mimeTypes' in app:
+                    item['mimeTypes']=app['mimeTypes']
                 registry.validate(item)
                 ident = registry.mount_name(item)
             if ident in indexed:

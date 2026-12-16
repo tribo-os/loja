@@ -146,6 +146,104 @@ def app_size(ident: str, request: Request):
 # Both listeners share the same event loop. Never persist launch requests.
 _launch = {}
 
+# A categoria da Loja é editorial. Só o pacote instalado declara o que abre.
+FILE_TYPES = {
+    'audio/mpeg': ('audio','mp3 mp2'), 'audio/flac': ('audio','flac'),
+    'audio/wav': ('audio','wav'), 'audio/ogg': ('audio','ogg oga opus'),
+    'audio/mp4': ('audio','m4a'), 'audio/aac': ('audio','aac'),
+    'video/mp4': ('video','mp4 m4v'), 'video/webm': ('video','webm'),
+    'video/ogg': ('video','ogv'), 'video/x-matroska': ('video','mkv'),
+    'video/quicktime': ('video','mov'), 'video/x-msvideo': ('video','avi'),
+    'image/jpeg': ('image','jpg jpeg'), 'image/png': ('image','png'),
+    'image/webp': ('image','webp'), 'image/gif': ('image','gif'),
+    'image/svg+xml': ('image','svg'), 'image/avif': ('image','avif'),
+    'application/pdf': ('document','pdf'), 'text/plain': ('document','txt'),
+    'text/markdown': ('document','md markdown'), 'text/csv': ('document','csv'),
+    'application/vnd.oasis.opendocument.text': ('document','odt'),
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ('document','docx'),
+    'model/gltf+json': ('model','gltf'), 'model/gltf-binary': ('model','glb'),
+    'model/obj': ('model','obj'), 'application/x-blender': ('model','blend'),
+}
+DEFAULT_ICONS={'pdf':'pdf','txt':'text','csv':'csv','svg':'vector','gltf':'3d-model',
+               'glb':'3d-model','obj':'3d-model','blend':'3d-model'}
+
+
+def file_handlers():
+    from tribo_controls import config,lock as profile_lock
+    icons=sorted(p.stem for p in (UI/'app/paje/icons/system/mimetypes').glob('mime-*.svg')
+                 if re.fullmatch('mime-[a-z0-9-]+',p.stem))
+    with profile_lock:
+        preferences=config().get('associations',{})
+    apps=[]
+    if os.access('/usr/local/bin/firefox',os.X_OK) or os.access('/usr/local/lib/firefox/firefox',os.X_OK):
+        apps.append(dict(id='externo-firefox',name='Firefox',types=['browser']))
+    for directory in sorted(INSTALLED.iterdir()) if INSTALLED.exists() else []:
+        if not valid(directory.name) or not (directory/'index.html').is_file() or (INSTALLED/(directory.name+'.link')).exists():
+            continue
+        try:
+            receipt=registry.validate(json.loads((directory/'.origem-git.json').read_text()))
+            manifest=json.loads((directory/'tribo.json').read_text())
+            if receipt['publicador']!='tribo-os' or registry.mount_name(receipt)!=directory.name or manifest['id']!=receipt['id']:
+                continue
+            offered=manifest.get('mimeTypes',[])
+            if not isinstance(offered,list):
+                continue
+            accepted=[mime for mime in FILE_TYPES if mime in offered or mime.split('/')[0]+'/*' in offered]
+            if accepted:
+                apps.append(dict(id=directory.name,name=manifest['nome'],types=accepted))
+        except (OSError,ValueError,KeyError,TypeError):
+            continue
+    types={}
+    for mime,(group,ext) in FILE_TYPES.items():
+        icon='mime-'+DEFAULT_ICONS.get(ext.split()[0],group)
+        types[mime]=dict(group=group,extensions=ext.split(),icon=icon)
+    choices={key:[a['id'] for a in apps if key in a['types']] for key in ['browser',*types]}
+    for group in {v['group'] for v in types.values()}:
+        choices[group]=[a['id'] for a in apps if any(a['id'] in choices[k] for k,v in types.items() if v['group']==group)]
+    defaults={k:v for k,v in preferences.get('defaults',{}).items() if v in choices.get(k,[])}
+    overrides={k:v for k,v in preferences.get('icons',{}).items() if k in types and v in icons}
+    for mime,item in types.items():
+        options=choices[mime]
+        handler=defaults.get(mime,defaults.get(item['group']))
+        item['handler']=handler if handler in options else next(iter(options),None)
+        item['icon']=overrides.get(mime,item['icon'])
+    return dict(apps=apps,types=types,icons=icons,choices=choices,defaults=defaults,overrides=overrides)
+
+
+@router.get('/associacoes')
+def associations(request:Request):
+    check_local(request)
+    return file_handlers()
+
+
+@router.post('/associacoes')
+def associate(request:Request, change:dict):
+    from tribo_controls import config,save,lock as profile_lock
+    from paje_screen import local
+    local(request)
+    with profile_lock:
+        model=file_handlers()
+        kind,key,value=(change.get(k) for k in ('kind','key','value'))
+        if not all(isinstance(v,str) for v in (kind,key,value)):
+            raise HTTPException(422,'invalid_association')
+        if kind=='icons' and key in model['types']:
+            options=model['icons']
+        elif kind=='defaults' and key in model['choices']:
+            options=model['choices'][key]
+        else:
+            raise HTTPException(422,'invalid_type')
+        if value and value not in options:
+            raise HTTPException(409,'handler_unavailable')
+        state=config()
+        prefs=state.setdefault('associations',{}).setdefault(kind,{})
+        if value:
+            prefs[key]=value
+        else:
+            prefs.pop(key,None)
+        save(state)
+    return file_handlers()
+
+
 def kiosk_session(request):
     from desktop_auth import authorized, account_file
     from tribo_cursor import generation
@@ -338,7 +436,11 @@ class WebFiles(StaticFiles):
         if response.status_code==200 and hasattr(response,'path') and Path(response.path).suffix.lower()=='.html':
             # These pages always open in a Pajé window. Use its title bar.
             html = Path(response.path).read_text(encoding='utf-8')
-            html = html.replace('</head>', '<link rel="stylesheet" href="/shell/embedded.css"></head>',1)
+            assets = '<script src="/paje-ui/js/core/TriboTheme.js"></script><script src="/paje-ui/js/core/WorkspacePicker.js"></script><link rel="stylesheet" href="/shell/embedded.css">'
+            # HTML also allows an implicit head (for example Chat Tribo).
+            anchor = re.search(r'</head\s*>|<body\b|<header\b|<main\b|<script\b', html, re.I)
+            at = anchor.start() if anchor else len(html)
+            html = html[:at] + assets + html[at:]
             html = re.sub(r'<html(?=[\s>])','<html data-paje-embedded="true"',html,count=1,flags=re.I)
             if is_live:
                 revision = await run_in_threadpool(frontend_revision, Path(self.directory)/parts[0])
@@ -356,3 +458,6 @@ for url, directory in [('/app', INSTALLED),('/live/app', SHARE/'app'),
 for name in ['paje-ui','paje-branding']:
     static.mount('/live/'+name,StaticFiles(directory=str(UI/name),check_dir=False))
     static.mount('/'+name,StaticFiles(directory=str(UI/name),check_dir=False))
+
+MONACO = Path(__file__).parent/'grafico/terminal/vendor/vs'
+static.mount('/vendor/vs',StaticFiles(directory=str(MONACO),check_dir=False))
