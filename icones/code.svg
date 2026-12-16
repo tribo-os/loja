@@ -1,0 +1,12 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+ <title>Code</title>
+ <defs>
+  <linearGradient id="base" x2=".33" y2="1"><stop stop-color="#204680"/><stop offset=".6" stop-color="#102455"/><stop offset="1" stop-color="#091536"/></linearGradient>
+  <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#80bdff"/><stop offset="1" stop-color="#253875"/></linearGradient>
+  <linearGradient id="fold" x2=".4" y2="1"><stop stop-color="#9efaff"/><stop offset="1" stop-color="#27bcff"/></linearGradient>
+  <g id="chevron"><path d="M42 35 16 60Q12 64 16 68L42 93 46 75 34 64 46 53Z" fill="#337cff"/><path d="M42 35 16 60Q12 64 16 68L24 76 46 53Z" fill="url(#fold)"/></g>
+ </defs>
+ <rect x="4" y="4" width="120" height="120" rx="29" fill="url(#base)" stroke="url(#edge)" stroke-width="2"/>
+ <use xlink:href="#chevron"/><use xlink:href="#chevron" transform="translate(128 0) scale(-1 1)"/>
+ <path d="M69 27H82L59 101H46Z" fill="#f3fbff"/>
+</svg>
