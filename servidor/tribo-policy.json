@@ -17,7 +17,8 @@
     "audio.library": "tribo-os--26ae2bf23b624141ad2f3f7a54d108c6",
     "system.diagnostics": "tribo-os--aed0a3d6024a4f99afed716f3a34a443",
     "shell.terminal": "tribo-os--46e84829dab14474aef30cfd8e479756",
-    "mail.client": "tribo-os--0994a33d769446219139ab86a46902b2"
+    "mail.client": "tribo-os--0994a33d769446219139ab86a46902b2",
+    "text.editor": "tribo-os--745f573323af47c3b08c627032592b34"
   },
   "account_service": "workspace.files"
 }

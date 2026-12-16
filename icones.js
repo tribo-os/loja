@@ -1,5 +1,6 @@
 const base = '/app/paje/icons/system/apps/';
 const assets = new Map([
+  ['text.editor','/loja/icones/texto.svg'],
   ['workspace.files', base+'files.svg'],
   ['storage.manager', base+'discos.svg'],
   ['system.diagnostics','/loja/icones/suporte.svg'],
