@@ -20,13 +20,22 @@ $('#theme').onclick=()=>{
   if(parent!==window)parent.postMessage({type:'paje:theme-change',theme},location.origin);
   else{localStorage.setItem('saciTheme',theme);applyTheme(theme)}
 };
+let lastCompPhase='';
 function activity(state) {
   $('#activity').hidden=!state.fase;
   if (!state.fase) return;
+  const running=state.fase==='instalando';
   const finished=state.fase==='pronto';
-  const title=finished?'Instalação concluída':state.titulo || 'Preparando componentes';
-  $('#phase').textContent=state.total ? 'Etapa '+state.etapa+' de '+state.total+' · '+title : title;
+  const title=finished?'✓ Instalação concluída com sucesso!':state.fase==='erro'?'✕ Instalação finalizada com erro':state.titulo || 'Preparando componentes…';
+  const phaseEl=$('#phase');
+  phaseEl.textContent=state.total && running ? 'Etapa '+state.etapa+' de '+state.total+' · '+title : title;
+  phaseEl.style.cssText=running
+    ? 'display:block;padding:10px 14px;border-radius:10px;background:rgba(59,130,246,.14);border:1px solid rgba(59,130,246,.4);margin-bottom:10px;'
+    : finished
+      ? 'display:block;padding:10px 14px;border-radius:10px;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.45);color:#4ade80;margin-bottom:10px;'
+      : 'display:block;padding:10px 14px;border-radius:10px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.45);color:#f87171;margin-bottom:10px;';
   const bar=$('progress');
+  bar.hidden=!running;
   if(state.total) {bar.max=state.total;bar.value=finished?state.total:Math.max(0,state.etapa-1);}
   else bar.removeAttribute('value');
   const log=$('#log');
@@ -35,6 +44,12 @@ function activity(state) {
     log.textContent=state.log || 'Aguardando a primeira mensagem…';
     if(follow) log.scrollTop=log.scrollHeight;
   }
+  const det=$('#activity details');
+  if(det && !running && lastCompPhase==='instalando'){
+    det.open=false;
+    if(parent!==window) parent.postMessage({type:'tribo:toast', kind:finished?'success':'danger', title, desc:'Log técnico recolhido abaixo.'}, location.origin);
+  }
+  lastCompPhase=state.fase;
 }
 async function api(path, data) {
   const response = await fetch('/api/loja'+path, data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});

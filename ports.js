@@ -96,15 +96,34 @@ async function details(id,operation){
     }
   }catch(e){if(seq===sequence)$('message').textContent=e.message;}
 }
+let lastPhase='';
 function showOperation(state){
   const running=state.fase==='instalando';
   const labels={instalar:'Instalação',atualizar:'Atualização',remover:'Remoção'};
-  const phase={pronto:'concluída',erro:'com erro',interrompido:'interrompida'};
+  const phase={pronto:'concluída com sucesso',erro:'finalizada com erro',interrompido:'interrompida'};
   const operation=labels[state.operacao] || 'Operação';
   $('progress').hidden=false;
   for(const key of ['action','update','remove'])$(key).disabled=running;
-  $('stage').textContent=running ? (state.titulo || operation+' em andamento') : operation+' '+(phase[state.fase] || state.fase);
+  const stageEl=$('stage');
+  const text=running ? (state.titulo || operation+' em andamento…') : (state.fase==='pronto'?'✓ ':'✕ ')+operation+' '+(phase[state.fase] || state.fase);
+  stageEl.textContent=text;
+  stageEl.style.cssText=running
+    ? 'display:block;padding:10px 14px;border-radius:10px;background:rgba(59,130,246,.14);border:1px solid rgba(59,130,246,.4);margin-bottom:10px;'
+    : state.fase==='pronto'
+      ? 'display:block;padding:10px 14px;border-radius:10px;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.45);color:#4ade80;margin-bottom:10px;'
+      : 'display:block;padding:10px 14px;border-radius:10px;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.45);color:#f87171;margin-bottom:10px;';
   $('log').textContent=[state.log,state.mensagem].filter(Boolean).join('\n');
+  const det=$('progress').querySelector('details');
+  if(det && !running && lastPhase==='instalando'){
+    det.open=false;
+    parent.postMessage({
+      type:'tribo:toast',
+      kind:state.fase==='pronto'?'success':'danger',
+      title:text,
+      desc:selected?.name || ''
+    }, location.origin);
+  }
+  lastPhase=state.fase;
   const bar=$('progress').querySelector('progress');
   bar.hidden=!running;
   if(state.total){bar.max=state.total;bar.value=state.etapa || 0;}
