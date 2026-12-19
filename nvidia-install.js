@@ -17,6 +17,7 @@ let selection = [];
 let ready = false;
 let running = false;
 let editor;
+let loadingEditor = false;
 let logText = '';
 let previousState = '';
 
@@ -48,7 +49,8 @@ function showProgress(message) {
   send('busy');
   send('progress');
   const loader = window.require;
-  if (typeof loader?.config !== 'function' || editor) return;
+  if (typeof loader?.config !== 'function' || editor || loadingEditor) return;
+  loadingEditor = true;
   loader.config({paths: {vs: '/terminal/vendor/vs'}});
   loader(['vs/editor/editor.main'], () => {
     logHost.hidden = false;
@@ -61,7 +63,7 @@ function showProgress(message) {
     });
     fallback.hidden = true;
     editor.revealLine(editor.getModel().getLineCount());
-  }, () => {});
+  }, () => { loadingEditor = false; });
 }
 
 function controls() {
@@ -160,20 +162,22 @@ form.addEventListener('submit', async event => {
   controls();
   const secret = password.value;
   password.value = '';
-  status.textContent = 'Verificando a senha e solicitando a instalação…';
+  showProgress('Verificando a senha e solicitando a instalação…');
   try {
     await store('/instalar', {componentes: selection, senha: secret});
-    showProgress('Senha aceita. Preparando a instalação…');
+    progressStatus.textContent = 'Senha aceita. Preparando a instalação…';
     void watch(true);
   } catch (error) {
     if (!error.status || error.status >= 500) {
-      showProgress('Aguardando confirmação da instalação pela Loja…');
+      progressStatus.textContent = 'Aguardando confirmação da instalação pela Loja…';
       void watch(false);
       return;
     }
     running = false;
     if (error.status === 409) ready = false;
     controls();
+    form.hidden = false;
+    progress.hidden = true;
     send('idle');
     status.textContent = error.message || 'Falha ao iniciar a instalação.';
     if (ready) password.focus();
@@ -181,4 +185,4 @@ form.addEventListener('submit', async event => {
 });
 
 controls();
-send('ready');
+send('ready', {progress: true});
