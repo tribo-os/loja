@@ -6,7 +6,7 @@ const accept = document.getElementById('accept');
 const password = document.getElementById('password');
 const button = document.getElementById('install');
 const status = document.getElementById('status');
-const allowed = ['nvidia', 'linux', 'port:nvidia-settings'];
+const allowed = ['nvidia', 'port:nvidia-settings'];
 let selection = [];
 let ready = false;
 let running = false;
@@ -47,9 +47,6 @@ window.addEventListener('message', async event => {
     }
     if (pacotes_instalados.some(name => /^nvidia-driver-(?:\d+|devel)$/.test(name))) {
       throw new Error('Há outro ramo NVIDIA instalado. Revise a migração antes de instalar o ramo principal.');
-    }
-    if (selection.includes('linux') && !catalogo.componentes.some(item => item.id === 'linux')) {
-      throw new Error('A preparação do ambiente Linux não está disponível nesta Loja.');
     }
     if (selection.includes('port:nvidia-settings')) await store('/ports/nvidia-settings');
     if (estado.fase === 'instalando') throw new Error('A Loja já está instalando outro componente.');
