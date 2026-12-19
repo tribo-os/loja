@@ -1,6 +1,7 @@
 import {appIcon} from './icones.js';
+import {appOrigin} from '/paje-ui/js/core/TriboOrigin.js';
 const $ = selector => document.querySelector(selector);
-const media = 'http://127.0.0.1:'+(location.port==='8765'?'8766':'8001');
+const media = appOrigin();
 let tab='catalogo', apps=[], shared=false, busy=false;
 function notify(kind, title, desc=''){
   const box=$('#storeToaster');
@@ -31,6 +32,7 @@ let page = 1;
 const pageSize = 6;
 const section = $('#detail');
 const driverPackages = $('#driver-packages');
+const STORE_ID = 'tribo-os--1d896a7847da4ce6a3f21f912ba36992';
 const tabTitles = {catalogo:'Explorar', disponiveis:'Não instalados', instalados:'Instalados', drivers:'Drivers'};
 let showDriverPackages = false;
 function el(tag, text, cls) {
@@ -103,15 +105,16 @@ function drawDetails(app){
     return;
   }
   const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
-  if(location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
+  if(app.id!==STORE_ID && location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
     action('Abrir','abrir-remoto');
-  if(location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
-  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.git_instalado?'Atualizar':'Instalar do Git','git');
+  if(app.id!==STORE_ID && location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
+  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.id===STORE_ID?'Atualizar Loja':app.git_instalado?'Atualizar':'Instalar do Git','git');
   
-  if(location.protocol!=='https:' && app.disponivel && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
+  if(location.protocol!=='https:' && app.disponivel && !app.protegido && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
   if(app.modo==='desenvolvimento' && app.copia_instalada)action('Usar cópia instalada','usar-copia');
-  if(app.modo && !app.base)action('Remover','remover');
+  if(app.modo && !app.base && !app.protegido && app.id!==STORE_ID)action('Remover','remover');
   section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'));
+  if(app.protegido || app.id===STORE_ID) section.append(el('p','Aplicativo protegido pelo Tribo OS.'));
   if(app.erro_execucao){
     const failure=app.erro_execucao;
     section.append(el('h2','Falha durante o uso'),el('p',failure.motivo),
@@ -254,6 +257,7 @@ async function act(app,action){
   busy=true;draw();notify('info', app.nome, 'Aplicando alteração…');
   try{await load('/'+app.id+'/'+action,'POST');
   parent.postMessage({type:'tribo:catalog-changed',id:app.id,action},location.origin);
+  if(app.id===STORE_ID && action==='git'){location.reload();return;}
   const doneMsg={git:'Instalado pelo catálogo Git.',instalar:'Instalado com sucesso.','usar-copia':'Cópia instalada selecionada.',vincular:'Pasta vinculada para desenvolvimento.',remover:'Aplicativo removido.'}[action];
   notify('success', app.nome, doneMsg || 'Concluído.');}
   catch(e){notify('danger', 'Erro na operação', e.message);await load().catch(()=>{});}finally{busy=false;draw();}
