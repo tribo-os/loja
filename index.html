@@ -9,14 +9,22 @@
   <script src="identity.js" defer></script>
 </head>
 <body>
-  <nav aria-label="Seções da loja">
-    <strong><img src="/app/paje/icons/system/apps/store.svg" alt=""> <span data-store-name>Loja Tribo</span></strong>
-    <button data-tab="catalogo" aria-current="page">Explorar</button>
-    <button data-tab="disponiveis">Não instalados</button>
-    <button data-tab="instalados">Instalados</button>
-    <button data-tab="ports">Ports do FreeBSD</button>
-    <button data-tab="componentes">Componentes</button>
-    <button data-tab="drivers">Drivers</button>
+  <nav class="store-nav" aria-label="Seções da loja">
+    <div class="store-nav-sections">
+      <strong><img src="/app/paje/icons/system/apps/store.svg" alt=""> <span data-store-name>Loja Tribo</span></strong>
+      <button data-tab="catalogo" aria-current="page">Explorar</button>
+      <button data-tab="disponiveis">Não instalados</button>
+      <button data-tab="instalados">Instalados</button>
+      <button data-tab="ports">Ports do FreeBSD</button>
+      <button data-tab="componentes">Componentes</button>
+      <button data-tab="drivers">Drivers</button>
+    </div>
+    <footer class="store-nav-footer">
+      <button id="sync-git" class="tribo-btn tribo-btn-secondary tribo-btn-sm" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9m0 0V4m0 5h5m-4 4a8 8 0 0 0 14 5l3-3m0 0v5m0-5h-5"/></svg>
+        <span>Sincronizar catálogo</span>
+      </button>
+    </footer>
   </nav>
   <main>
     <section id="apps">
@@ -29,7 +37,6 @@
             <span class="t-ico left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
             <input type="search" aria-label="Buscar aplicativos" placeholder="Buscar aplicativos, formatos ou categorias…">
           </div>
-          <button id="sync-git" class="tribo-btn tribo-btn-secondary tribo-btn-sm" type="button">Sincronizar catálogo</button>
         </div>
       </header>
       <div id="feature"></div>

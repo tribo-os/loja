@@ -262,7 +262,25 @@ async function act(app,action){
   notify('success', app.nome, doneMsg || 'Concluído.');}
   catch(e){notify('danger', 'Erro na operação', e.message);await load().catch(()=>{});}finally{busy=false;draw();}
 }
-$('#sync-git').onclick=async()=>{const b=$('#sync-git');b.disabled=true;try{await load('/sincronizar','POST');draw();notify('success','Catálogo sincronizado','Lista de aplicativos atualizada.');}catch(e){notify('danger','Falha ao sincronizar',e.message);}finally{b.disabled=false;}};
+const syncButton = $('#sync-git');
+const syncLabel = syncButton.querySelector('span');
+syncButton.onclick = async () => {
+  if (syncButton.disabled) return;
+  syncButton.disabled = true;
+  syncButton.setAttribute('aria-busy', 'true');
+  syncLabel.textContent = 'Sincronizando…';
+  try {
+    await load('/sincronizar', 'POST');
+    draw();
+    notify('success', 'Catálogo sincronizado', 'Lista de aplicativos atualizada.');
+  } catch (error) {
+    notify('danger', 'Falha ao sincronizar', error.message);
+  } finally {
+    syncLabel.textContent = 'Sincronizar catálogo';
+    syncButton.removeAttribute('aria-busy');
+    syncButton.disabled = false;
+  }
+};
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{notify('danger','Loja',e.message);});if((tab==='drivers')!==(b.dataset.tab==='drivers'))$('input').value='';tab=b.dataset.tab;showDriverPackages=false;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');draw();});
 driverPackages.onclick=()=>{showDriverPackages=!showDriverPackages;draw();};
 $('input').oninput=()=>{page=1;draw();};
