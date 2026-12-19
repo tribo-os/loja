@@ -1,5 +1,12 @@
 const $ = s => document.querySelector(s);
 let timer;
+const params = new URLSearchParams(location.search);
+const scope = params.get('secao');
+if (scope === 'drivers') {
+  $('h1').textContent='Drivers do FreeBSD';
+  $('main').setAttribute('aria-label','Drivers disponíveis');
+  $('#apply').textContent='Instalar drivers selecionados';
+}
 let theme = localStorage.getItem('saciTheme');
 function applyTheme(value) {
   document.documentElement.dataset.theme=value;
@@ -61,10 +68,19 @@ async function render() {
   const {catalogo,estado,pacotes_instalados}=await api('');
   activity(estado);
   const previous=new Set([...document.querySelectorAll(':checked')].map(e=>e.value));
-  const preselect=new URLSearchParams(location.search).get('selecionar');
-  if(preselect){previous.add(preselect);history.replaceState(null,'',location.pathname);}
+  const preselect=params.get('selecionar');
+  if(preselect){
+    previous.add(preselect);
+    params.delete('selecionar');
+    const query=params.toString();
+    history.replaceState(null,'',location.pathname+(query?'?'+query:''));
+  }
   const running=estado.fase==='instalando';
-  $('main').replaceChildren(...catalogo.componentes.map(item=>{
+  const items=catalogo.componentes.filter(item=>{
+    if(scope==='drivers') return item.categoria==='drivers';
+    return scope!=='componentes' || item.categoria!=='drivers';
+  });
+  $('main').replaceChildren(...items.map(item=>{
     const card=document.createElement('label'); card.className='card';
     const box=document.createElement('input'); box.type='checkbox'; box.value=item.id;
     box.checked=previous.has(item.id) || (running && estado.componentes.includes(item.id)); box.disabled=running;
@@ -79,6 +95,7 @@ async function render() {
     }
     return card;
   }));
+  if(scope==='drivers' && !items.length) $('main').textContent='Nenhum pacote de driver compatível foi encontrado.';
   for(const id of ['#apply','#exit','#sync','#password']) $(id).disabled=running;
   $('#status').textContent=estado.mensagem || ({instalando:'Instalando componentes…',pronto:'Componentes instalados.'}[estado.fase] || '');
   clearTimeout(timer);

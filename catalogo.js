@@ -30,6 +30,9 @@ let products = {}, selected = null, category = 'Todos';
 let page = 1;
 const pageSize = 6;
 const section = $('#detail');
+const driverPackages = $('#driver-packages');
+const tabTitles = {catalogo:'Explorar', disponiveis:'Não instalados', instalados:'Instalados', drivers:'Drivers'};
+let showDriverPackages = false;
 function el(tag, text, cls) {
   const node=document.createElement(tag);
   if(text) node.textContent=text;
@@ -54,6 +57,9 @@ function product(app) {
   if(git) return {...git,tipo:"Aplicativo web",recursos:[],requisitos:"A Loja verifica as dependências Python antes de ativar a versão."};
   return products[app.id] || {nome:app.nome,categoria:'Outros',tipo:'Aplicativo web',descricao:'Descrição ainda não publicada.',recursos:[],requisitos:'Requisitos ainda não informados.'};
 }
+function isDriver(app) {
+  return product(app).categoria === 'Driver';
+}
 function icon(app) {
   const src=appIcon(app,tab==='catalogo'||tab==='disponiveis');
   if(src){const img=new Image();img.alt='';img.className='icon';img.src=src;return img;}
@@ -74,14 +80,14 @@ function show(id) {
 function drawDetails(app){
   const p=product(app), head=el('header'), identity=el('div'), name=el('h1',p.nome);
   name.tabIndex=-1;
-  const back=btn('‹  '+(tab==='catalogo'?'Explorar':tab==='disponiveis'?'Não instalados':'Instalados'),()=>show(null),'back');
+  const back=btn('‹  '+tabTitles[tab],()=>show(null),'back');
   identity.append(el('small',p.categoria),name,el('p',p.tipo)); head.append(icon(app),identity);
   const actions=el('div',null,'actions');
   if(app.externo){
     const open=()=>parent.postMessage({type:'saci:abrir-nativo',id:app.externo.id},location.origin);
     const install=()=>{
       document.querySelector('[data-tab=componentes]').click();
-      $('#components').src='componentes.html?selecionar='+encodeURIComponent(app.id);
+      $('#components').src='componentes.html?secao=componentes&selecionar='+encodeURIComponent(app.id);
     };
     actions.append(btn(app.modo?'Abrir':'Instalar',app.modo?open:install));
     if(app.modo && app.externo.id.startsWith('port-')){
@@ -120,7 +126,7 @@ function drawDetails(app){
     const profile=el('section');
     const publisher=btn('Publicado por '+p.publicador,()=>{
       profile.replaceChildren(el('h2',p.publicador));
-      for(const other of apps.filter(a=>product(a).publicador===p.publicador))profile.append(btn(other.nome,()=>show(other.id)));
+      for(const other of apps.filter(a=>product(a).publicador===p.publicador && isDriver(a)===isDriver(app)))profile.append(btn(other.nome,()=>show(other.id)));
     });
     section.append(publisher,profile);
   }
@@ -162,15 +168,35 @@ function drawDetails(app){
 }
 function draw(){
   const ports=tab==='ports';
+  const drivers=tab==='drivers';
+  const nativeDrivers=drivers && showDriverPackages;
+  driverPackages.hidden=!drivers || !!selected;
+  driverPackages.textContent=nativeDrivers?'Voltar aos drivers da Loja':'Drivers do FreeBSD';
   $('#ports').hidden=!ports;
   if(ports){$('#components').hidden=true;$('#apps').hidden=true;section.hidden=true;if(!$('#ports').src)$('#ports').src='ports.html';return;}
-  const components=tab==='componentes';
-  $('#components').hidden=!components;$('#apps').hidden=components || !!selected;section.hidden=components || !selected;
-  if(components){if(!$('#components').src)$('#components').src='componentes.html';return;}
+  const components=tab==='componentes' || nativeDrivers;
+  const componentFrame=$('#components');
+  componentFrame.hidden=!components;$('#apps').hidden=components || !!selected;section.hidden=components || !selected;
+  if(components){
+    const scope=nativeDrivers?'drivers':'componentes';
+    if(componentFrame.dataset.section!==scope){
+      componentFrame.dataset.section=scope;
+      componentFrame.title=nativeDrivers?'Drivers do FreeBSD':'Componentes do sistema';
+      componentFrame.src='componentes.html?secao='+scope;
+    }
+    return;
+  }
   if(selected){const app=apps.find(a=>a.id===selected);if(app){drawDetails(app);return;}selected=null;return draw();}
-  const heading=$('#apps h1');heading.tabIndex=-1;heading.textContent=tab==='catalogo'?'Explorar':tab==='disponiveis'?'Não instalados':'Instalados';
+  const heading=$('#apps h1');heading.tabIndex=-1;heading.textContent=tabTitles[tab];
   const query=$('input').value.trim().toLocaleLowerCase();
-  const items=apps.filter(a=>tab==='catalogo'?true:tab==='disponiveis'?!a.modo:Boolean(a.modo));
+  const items=apps.filter(app=>{
+    if(drivers) return isDriver(app);
+    return !isDriver(app) && (tab==='catalogo' || (tab==='disponiveis' ? !app.modo : Boolean(app.modo)));
+  });
+  const input=$('input');
+  const searchLabel=drivers?'Buscar drivers':'Buscar aplicativos';
+  input.setAttribute('aria-label',searchLabel);
+  input.placeholder=searchLabel;
   const featured=items.find(a=>a.id==='uirapuru');
   const feature=$('#feature');feature.replaceChildren();feature.hidden=!(featured && tab==='catalogo' && !query && category==='Todos');
   if(!feature.hidden){
@@ -178,7 +204,7 @@ function draw(){
     copy.append(el('small',p.tipo),el('h2',p.nome),el('p',p.descricao),btn('Conhecer aplicativo',()=>show(featured.id)));
     feature.append(copy,screen(featured));
   }
-  const filters=$('#filters');filters.replaceChildren();
+  const filters=$('#filters');filters.replaceChildren();filters.hidden=drivers;
   for(const c of ['Todos',...new Set([...items.map(a=>product(a).categoria),...Object.keys(handlers).filter(k=>items.some(a=>supports(a,k)))])]){
     const b=btn(c,()=>{category=c;page=1;draw();});b.setAttribute('aria-pressed',String(c===category));filters.append(b);
   }
@@ -196,7 +222,7 @@ function draw(){
     const go=n=>{page=n;draw();$('#filters').scrollIntoView({block:'start'});};
     const prev=btn('Anterior',()=>go(page-1)), next=btn('Próxima',()=>go(page+1));
     prev.disabled=page===1;next.disabled=page===pages;
-    pager.append(prev,el('span',page+' de '+pages+' · '+matches.length+' aplicativos'),next);
+    pager.append(prev,el('span',page+' de '+pages+' · '+matches.length+(drivers?' drivers':' aplicativos')),next);
   }
   for(const app of matches.slice((page-1)*pageSize,page*pageSize)){
     const p=product(app);
@@ -204,7 +230,7 @@ function draw(){
     const copy=el('div');copy.append(el('small',p.tipo),el('h2',p.nome));
     card.append(icon(app),copy,el('p',p.descricao),el('span',app.erro_instalacao?'Falha na instalação':app.erro_execucao?'Falha durante o uso':app.modo || 'Ver detalhes','link'));grid.append(card);
   }
-  if(!grid.children.length) grid.textContent=query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':tab==='disponiveis'?'Todos os aplicativos desta categoria já estão instalados.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
+  if(!grid.children.length) grid.textContent=drivers?(query?'Nenhum driver encontrado.':'Nenhum instalador de driver disponível na Loja.'):query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':tab==='disponiveis'?'Todos os aplicativos desta categoria já estão instalados.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
 }
 async function act(app,action){
   if(action==='abrir-remoto'){
@@ -233,7 +259,8 @@ async function act(app,action){
   catch(e){notify('danger', 'Erro na operação', e.message);await load().catch(()=>{});}finally{busy=false;draw();}
 }
 $('#sync-git').onclick=async()=>{const b=$('#sync-git');b.disabled=true;try{await load('/sincronizar','POST');draw();notify('success','Catálogo sincronizado','Lista de aplicativos atualizada.');}catch(e){notify('danger','Falha ao sincronizar',e.message);}finally{b.disabled=false;}};
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{notify('danger','Loja',e.message);});tab=b.dataset.tab;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');draw();});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{notify('danger','Loja',e.message);});if((tab==='drivers')!==(b.dataset.tab==='drivers'))$('input').value='';tab=b.dataset.tab;showDriverPackages=false;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');draw();});
+driverPackages.onclick=()=>{showDriverPackages=!showDriverPackages;draw();};
 $('input').oninput=()=>{page=1;draw();};
 try{const response=await fetch('produtos.json');if(!response.ok)throw Error('Não foi possível ler as fichas dos aplicativos.');products=await response.json();await load();draw();if(!apps.some(a=>a.git))$('#sync-git').click();}catch(e){notify('danger','Erro ao carregar loja',e.message);}
 

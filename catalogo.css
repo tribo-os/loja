@@ -323,3 +323,6 @@ button.product .link {
   #feature { grid-template-columns: 1fr; }
   #detail dl { grid-template-columns: 1fr; }
 }
+
+#driver-packages { align-self: flex-start; margin: 12px 16px; }
+@media (max-width: 580px) { nav { flex-wrap: wrap; } nav button { width: auto; } }
