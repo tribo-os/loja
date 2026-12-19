@@ -1,0 +1,38 @@
+:root {
+  color-scheme: dark;
+  color: var(--paje-color-text, #f5f5f5);
+  background: var(--paje-color-surface, #262626);
+  font-family: var(--paje-font-sans, system-ui, sans-serif);
+  --accent: #a4df94;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --accent: #235b35;
+}
+body { margin: 0; }
+form { display: grid; gap: 10px; }
+form p { margin: 0; font-size: .9rem; line-height: 1.45; }
+a { color: var(--accent); }
+.accept { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+input[type="password"], input[type="url"] {
+  font: inherit;
+  color: inherit;
+  background: var(--paje-color-bg, #121212);
+  border: 1px solid var(--paje-color-border, #414141);
+  padding: 9px 12px;
+  border-radius: 8px;
+  width: min(360px, 100%);
+  box-sizing: border-box;
+}
+button {
+  justify-self: start;
+  font: inherit;
+  font-weight: 700;
+  padding: 8px 16px;
+  background: var(--accent);
+  color: var(--paje-color-bg, #121212);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }

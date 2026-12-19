@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autorização da Loja · NVIDIA</title>
+  <link rel="stylesheet" href="/paje-ui/css/tokens.css">
+  <link rel="stylesheet" href="nvidia-install.css">
+  <script type="module" src="nvidia-install.js"></script>
+</head>
+<body>
+  <main>
+    <form id="install-form">
+      <p><a href="https://www.nvidia.com/en-us/drivers/nvidia-license/" target="_blank" rel="noopener noreferrer">Licença do driver NVIDIA</a></p>
+      <details>
+        <summary>Endereço da licença para copiar</summary>
+        <input type="url" aria-label="Endereço da licença NVIDIA" value="https://www.nvidia.com/en-us/drivers/nvidia-license/" readonly>
+      </details>
+      <label class="accept"><input id="accept" type="checkbox" required> Li e aceito a licença do driver NVIDIA.</label>
+      <label for="password">Senha da conta administradora do Tribo OS</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <p role="status" id="status">Aguardando a seleção do instalador.</p>
+      <button id="install" type="submit" disabled>Instalar</button>
+    </form>
+  </main>
+</body>
+</html>
