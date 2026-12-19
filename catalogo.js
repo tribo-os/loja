@@ -18,14 +18,23 @@ function notify(kind, title, desc=''){
 function theme(){document.documentElement.dataset.theme=parent.document.documentElement.dataset.theme || 'dark';}
 theme();
 new MutationObserver(theme).observe(parent.document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-async function load(path='',method='GET'){
+let pendingLoad=Promise.resolve();
+function load(path='',method='GET'){
+  const change=pendingLoad.then(()=>loadApps(path,method));
+  pendingLoad=change.catch(()=>{});
+  return change;
+}
+async function loadApps(path,method){
   const response=await fetch('/api/loja/apps'+path,{method});
   if(!response.ok) throw Error((await response.json()).detail || 'Falha ao acessar a loja.');
-  const data=await response.json(); apps=data.apps.filter(a=>a.id!=='curupira'); shared=data.compartilhado;
-  const native = await fetch('/api/loja/nativos');
-  if (native.ok) for (const item of await native.json()) apps.push({
+  const data=await response.json();
+  const listed=data.apps.filter(a=>a.id!=='curupira');
+  const native = await fetch('/api/loja/nativos').catch(()=>null);
+  if (native?.ok) for (const item of await native.json()) listed.push({
     id:'nativo-'+item.id, nome:item.nome, modo:item.instalado?'Instalado':null, externo:item
   });
+  apps=listed;
+  shared=data.compartilhado;
 }
 let products = {}, selected = null, category = 'Todos';
 let page = 1;
@@ -33,6 +42,7 @@ const pageSize = 6;
 const section = $('#detail');
 const driverPackages = $('#driver-packages');
 const STORE_ID = 'tribo-os--1d896a7847da4ce6a3f21f912ba36992';
+const DESKTOP_ID = 'tribo-os--7a3c9e12b4f05d81a2c6e8f0914b3d22';
 const tabTitles = {catalogo:'Explorar', disponiveis:'Não instalados', instalados:'Instalados', drivers:'Drivers'};
 let showDriverPackages = false;
 function el(tag, text, cls) {
@@ -105,14 +115,21 @@ function drawDetails(app){
     return;
   }
   const action=(text,key)=>{const b=btn(text,()=>act(app,key));b.disabled=busy;actions.append(b);};
-  if(app.id!==STORE_ID && location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
+  const isDesktop=app.id===DESKTOP_ID;
+  const canOpen=app.id!==STORE_ID && !isDesktop;
+  if (isDesktop && app.git_instalado && location.protocol!=='https:' && parent!==self) {
+    action('Recarregar desktop','recarregar-desktop');
+  }
+  if(canOpen && location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
     action('Abrir','abrir-remoto');
-  if(app.id!==STORE_ID && location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
-  if(app.git && (app.git.commit!==app.git_instalado?.commit || app.git.sha256!==app.git_instalado?.sha256))action(app.id===STORE_ID?'Atualizar Loja':app.git_instalado?'Atualizar':'Instalar do Git','git');
+  if(canOpen && location.protocol!=='https:' && app.modo && (app.disponivel || app.modo==='instalado'))action(app.modo==='desenvolvimento'?'Abrir da pasta':'Abrir','abrir');
+  if(app.git && app.git.sha256!==app.git_instalado?.sha256) {
+    action(app.git_instalado?'Atualizar':app.modo==='instalado'?'Reparar instalação':'Instalar','git');
+  }
   
   if(location.protocol!=='https:' && app.disponivel && !app.protegido && app.modo!=='desenvolvimento')action('Vincular pasta','vincular');
   if(app.modo==='desenvolvimento' && app.copia_instalada)action('Usar cópia instalada','usar-copia');
-  if(app.modo && !app.base && !app.protegido && app.id!==STORE_ID)action('Remover','remover');
+  if(app.modo && !app.base && !app.protegido && app.id!==STORE_ID && !isDesktop)action('Remover','remover');
   section.replaceChildren(back,head,actions,el('p',p.descricao,'intro'));
   if(app.protegido || app.id===STORE_ID) section.append(el('p','Aplicativo protegido pelo Tribo OS.'));
   if(app.erro_execucao){
@@ -236,6 +253,10 @@ function draw(){
   if(!grid.children.length) grid.textContent=drivers?(query?'Nenhum driver encontrado.':'Nenhum instalador de driver disponível na Loja.'):query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':tab==='disponiveis'?'Todos os aplicativos desta categoria já estão instalados.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
 }
 async function act(app,action){
+  if(action==='recarregar-desktop'){
+    parent.postMessage({type:'tribo:reload-desktop'},location.origin);
+    return;
+  }
   if(action==='abrir-remoto'){
     if(busy)return;
     busy=true;draw();
@@ -258,7 +279,7 @@ async function act(app,action){
   try{await load('/'+app.id+'/'+action,'POST');
   parent.postMessage({type:'tribo:catalog-changed',id:app.id,action},location.origin);
   if(app.id===STORE_ID && action==='git'){location.reload();return;}
-  const doneMsg={git:'Instalado pelo catálogo Git.',instalar:'Instalado com sucesso.','usar-copia':'Cópia instalada selecionada.',vincular:'Pasta vinculada para desenvolvimento.',remover:'Aplicativo removido.'}[action];
+  const doneMsg={git:app.git_instalado?'Aplicativo atualizado.':'Instalado pelo catálogo Git.',instalar:'Instalado com sucesso.','usar-copia':'Cópia instalada selecionada.',vincular:'Pasta vinculada para desenvolvimento.',remover:'Aplicativo removido.'}[action];
   notify('success', app.nome, doneMsg || 'Concluído.');}
   catch(e){notify('danger', 'Erro na operação', e.message);await load().catch(()=>{});}finally{busy=false;draw();}
 }
