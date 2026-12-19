@@ -22,6 +22,14 @@
       <p role="status" id="status">Aguardando a seleção do instalador.</p>
       <button id="install" type="submit" disabled>Instalar</button>
     </form>
+    <section id="progress" hidden>
+      <h2 id="progress-title" tabindex="-1">Instalação em andamento</h2>
+      <p id="progress-status" role="status"></p>
+      <progress id="progress-bar" aria-label="Progresso da instalação"></progress>
+      <div id="log-editor" hidden aria-label="Log da instalação"></div>
+      <pre id="log-fallback" tabindex="0" aria-label="Log da instalação"></pre>
+    </section>
   </main>
+  <script src="/terminal/vendor/vs/loader.js" defer></script>
 </body>
 </html>

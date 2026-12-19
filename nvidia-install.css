@@ -10,6 +10,7 @@
   --accent: #235b35;
 }
 body { margin: 0; }
+[hidden] { display: none !important; }
 form { display: grid; gap: 10px; }
 form p { margin: 0; font-size: .9rem; line-height: 1.45; }
 a { color: var(--accent); }
@@ -36,3 +37,14 @@ button {
   cursor: pointer;
 }
 button:disabled { opacity: .5; cursor: default; }
+#progress-title { margin: 0 0 8px; font-size: 1.15rem; }
+#progress-status { margin: 0 0 10px; }
+#progress-bar { width: 100%; accent-color: var(--accent); }
+#log-editor, #log-fallback {
+  box-sizing: border-box;
+  height: 270px;
+  margin: 12px 0 0;
+  border: 1px solid var(--paje-color-border, #414141);
+  border-radius: 8px;
+}
+#log-fallback { overflow: auto; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
