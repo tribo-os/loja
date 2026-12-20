@@ -2,7 +2,7 @@ import {appIcon} from './icones.js';
 import {appOrigin} from '/paje-ui/js/core/TriboOrigin.js';
 const $ = selector => document.querySelector(selector);
 const media = appOrigin();
-let tab='catalogo', apps=[], shared=false, busy=false;
+let tab='catalogo', apps=[], shared=false, busy=false, syncing=false;
 function notify(kind, title, desc=''){
   const box=$('#storeToaster');
   if(!box) return;
@@ -24,10 +24,14 @@ function load(path='',method='GET'){
   pendingLoad=change.catch(()=>{});
   return change;
 }
+async function requestApps(path,method){
+  const response=await fetch('/api/loja/apps'+path,{method,cache:'no-store'});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data)throw Error(typeof data?.detail==='string'?data.detail:'Falha ao acessar a loja (HTTP '+response.status+').');
+  return data;
+}
 async function loadApps(path,method){
-  const response=await fetch('/api/loja/apps'+path,{method});
-  if(!response.ok) throw Error((await response.json()).detail || 'Falha ao acessar a loja.');
-  const data=await response.json();
+  const data=await requestApps(path,method);
   const listed=data.apps.filter(a=>a.id!=='curupira');
   const native = await fetch('/api/loja/nativos').catch(()=>null);
   if (native?.ok) for (const item of await native.json()) listed.push({
@@ -187,6 +191,7 @@ function drawDetails(app){
   }).catch(()=>{bytes.textContent='Indisponível';});
 }
 function draw(){
+  syncUpdateControls();
   const ports=tab==='ports';
   const drivers=tab==='drivers';
   const nativeDrivers=drivers && showDriverPackages;
@@ -208,12 +213,12 @@ function draw(){
   }
   if(selected){const app=apps.find(a=>a.id===selected);if(app){drawDetails(app);return;}selected=null;return draw();}
   const heading=$('#apps h1');heading.tabIndex=-1;heading.textContent=tabTitles[tab];
-  const query=$('input').value.trim().toLocaleLowerCase();
+  const query=$('.store-search input').value.trim().toLocaleLowerCase();
   const items=apps.filter(app=>{
     if(drivers) return isDriver(app);
     return !isDriver(app) && (tab==='catalogo' || (tab==='disponiveis' ? !app.modo : Boolean(app.modo)));
   });
-  const input=$('input');
+  const input=$('.store-search input');
   const searchLabel=drivers?'Buscar drivers':'Buscar aplicativos';
   input.setAttribute('aria-label',searchLabel);
   input.placeholder=searchLabel;
@@ -232,7 +237,8 @@ function draw(){
   const matches=items.filter(app=>{
     const p=product(app);
     return (category==='Todos'||p.categoria===category||supports(app,category)) &&
-      [p.nome,p.tipo,p.categoria,p.descricao,...formats(app)].join(' ').toLocaleLowerCase().includes(query);
+      ([p.nome,p.tipo,p.categoria,p.descricao,...formats(app)].join(' ').toLocaleLowerCase().includes(query) ||
+       (query.includes('/') && formats(app).includes(query.split('/')[0]+'/*')));
   });
   const pages=Math.max(1,Math.ceil(matches.length/pageSize));
   page=Math.min(page,pages);
@@ -253,12 +259,12 @@ function draw(){
   if(!grid.children.length) grid.textContent=drivers?(query?'Nenhum driver encontrado.':'Nenhum instalador de driver disponível na Loja.'):query?'Nenhum aplicativo encontrado.':tab==='instalados'?'Os aplicativos instalados aparecerão aqui.':tab==='disponiveis'?'Todos os aplicativos desta categoria já estão instalados.':shared?'Nenhum aplicativo nesta categoria.':'Sincronize o catálogo da Tribo para ver os aplicativos.';
 }
 async function act(app,action){
+  if(busy||syncing)return;
   if(action==='recarregar-desktop'){
     parent.postMessage({type:'tribo:reload-desktop'},location.origin);
     return;
   }
   if(action==='abrir-remoto'){
-    if(busy)return;
     busy=true;draw();
     notify('info', app.nome, 'Abrindo aplicativo…');
     try{
@@ -285,9 +291,121 @@ async function act(app,action){
 }
 const syncButton = $('#sync-git');
 const syncLabel = syncButton.querySelector('span');
+const updateButton = $('#update-all');
+const updates = $('#updates');
+const updatesTitle = $('#updates-title');
+const updatesStatus = $('#updates-status');
+const updatesProgress = $('#updates-progress');
+const updatesList = $('#updates-list');
+const updatesStart = $('#updates-start');
+const updatesClose = $('#updates-close');
+let batchRunning = false;
+let storeUpdated = false;
+
+function pendingUpdates(){
+  const outdated = apps.filter(app=>app.modo==='instalado' && app.git?.sha256
+    && app.git_instalado?.sha256 && app.git.sha256!==app.git_instalado.sha256);
+  return [...outdated.filter(app=>app.id!==STORE_ID), ...outdated.filter(app=>app.id===STORE_ID)];
+}
+
+function syncUpdateControls(){
+  const count = pendingUpdates().length;
+  updateButton.hidden = !count;
+  updateButton.disabled = busy || syncing;
+  updateButton.textContent = `Atualizar tudo (${count})`;
+  syncButton.disabled = busy || syncing;
+}
+
+updateButton.onclick = () => {
+  if (busy || syncing) return;
+  const queue = pendingUpdates();
+  if (!queue.length) return;
+
+  storeUpdated = false;
+  updatesTitle.textContent = queue.length === 1 ? '1 atualização disponível' : `${queue.length} atualizações disponíveis`;
+  updatesStatus.textContent = '';
+  updatesProgress.hidden = true;
+  updatesProgress.value = 0;
+  updatesProgress.max = queue.length;
+  updatesStart.hidden = false;
+  updatesStart.disabled = false;
+  updatesClose.textContent = 'Cancelar';
+  const rows = queue.map(app=>{
+    const row = el('li',null,'update-row');
+    const info = el('div',null,'update-package');
+    info.append(el('strong',app.nome),
+      el('small',`${app.git_instalado.versao} → ${app.git.versao}`));
+    const status = el('span','Pendente','update-state');
+    row.append(info,status);
+    return {app,row,status};
+  });
+  updatesList.replaceChildren(...rows.map(item=>item.row));
+  updatesStart.onclick = () => runUpdates(rows);
+  updates.showModal();
+};
+
+updates.addEventListener('cancel',event=>{
+  if (batchRunning) event.preventDefault();
+  else if (storeUpdated) {
+    event.preventDefault();
+    location.reload();
+  }
+});
+updatesClose.onclick = () => {
+  if (storeUpdated) location.reload();
+  else updates.close();
+};
+
+async function runUpdates(rows){
+  if (busy || syncing) return;
+  batchRunning = busy = true;
+  updatesStart.disabled = updatesClose.disabled = true;
+  updatesTitle.textContent = 'Atualizando aplicativos';
+  updatesProgress.hidden = false;
+  let successes = 0;
+  try {
+    for (const [index,item] of rows.entries()) {
+      const {app,row,status} = item;
+      updatesStatus.textContent = `${index+1} de ${rows.length} · ${app.nome}`;
+      status.textContent = 'Atualizando…';
+      row.scrollIntoView({block:'nearest'});
+      try {
+        const result = await requestApps('/'+encodeURIComponent(app.id)+'/git','POST');
+        const installed = result.apps?.find(entry=>entry.id===app.id)?.git_instalado;
+        if (!installed || installed.sha256!==app.git.sha256) {
+          throw Error('A revisão exibida mudou. Sincronize o catálogo para ver a versão instalada.');
+        }
+        status.textContent = 'Atualizado';
+        row.dataset.state = 'success';
+        successes++;
+        if (app.id===STORE_ID) storeUpdated = true;
+        if (parent!==self) parent.postMessage({type:'tribo:catalog-changed',id:app.id,action:'git'},location.origin);
+      } catch (error) {
+        status.textContent = 'Falhou';
+        row.dataset.state = 'error';
+        row.append(el('small',error.message,'update-error'));
+      }
+      updatesProgress.value = index+1;
+    }
+
+    updatesTitle.textContent = 'Atualização concluída';
+    const failures = rows.length-successes;
+    updatesStatus.textContent = `${successes} de ${rows.length} concluídas${failures ? ` · ${failures} com falha` : ''}.`;
+    await load().catch(error=>notify('danger','Falha ao carregar o catálogo',error.message));
+  } finally {
+    batchRunning = busy = false;
+    updatesStart.hidden = true;
+    updatesClose.disabled = false;
+    updatesClose.textContent = storeUpdated ? 'Reabrir Loja' : 'Fechar';
+    draw();
+    updatesClose.focus();
+  }
+}
+
 syncButton.onclick = async () => {
-  if (syncButton.disabled) return;
-  syncButton.disabled = true;
+  if (syncButton.disabled || busy || syncing) return;
+  syncing = true;
+  syncUpdateControls();
   syncButton.setAttribute('aria-busy', 'true');
   syncLabel.textContent = 'Sincronizando…';
   try {
@@ -297,14 +415,18 @@ syncButton.onclick = async () => {
   } catch (error) {
     notify('danger', 'Falha ao sincronizar', error.message);
   } finally {
+    syncing = false;
     syncLabel.textContent = 'Sincronizar catálogo';
     syncButton.removeAttribute('aria-busy');
-    syncButton.disabled = false;
+    syncUpdateControls();
   }
 };
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{notify('danger','Loja',e.message);});if((tab==='drivers')!==(b.dataset.tab==='drivers'))$('input').value='';tab=b.dataset.tab;showDriverPackages=false;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');draw();});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(tab==='componentes' || tab==='ports')load().then(draw).catch(e=>{notify('danger','Loja',e.message);});if((tab==='drivers')!==(b.dataset.tab==='drivers'))$('.store-search input').value='';tab=b.dataset.tab;showDriverPackages=false;page=1;selected=null;category='Todos';document.querySelector('[aria-current]').removeAttribute('aria-current');b.setAttribute('aria-current','page');draw();});
 driverPackages.onclick=()=>{showDriverPackages=!showDriverPackages;draw();};
-$('input').oninput=()=>{page=1;draw();};
+const storeSearch=$('.store-search input');
+const requestedMime=new URLSearchParams(location.search).get('mime');
+if(requestedMime)storeSearch.value=requestedMime.slice(0,129);
+storeSearch.oninput=()=>{page=1;draw();};
 try{const response=await fetch('produtos.json');if(!response.ok)throw Error('Não foi possível ler as fichas dos aplicativos.');products=await response.json();await load();draw();if(!apps.some(a=>a.git))$('#sync-git').click();}catch(e){notify('danger','Erro ao carregar loja',e.message);}
 
 window.addEventListener('message', event=>{

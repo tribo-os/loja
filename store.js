@@ -7,7 +7,7 @@ if (scope === 'drivers') {
   $('main').setAttribute('aria-label','Drivers disponíveis');
   $('#apply').textContent='Instalar drivers selecionados';
 }
-let theme = localStorage.getItem('saciTheme');
+let theme;
 function applyTheme(value) {
   document.documentElement.dataset.theme=value;
   $('#theme').textContent=value==='dark'?'Tema claro':'Tema escuro';
@@ -25,7 +25,7 @@ if (!theme) fetch('/desktop/preferences.json').then(r=>r.ok?r.json():{}).then(p=
 $('#theme').onclick=()=>{
   theme=document.documentElement.dataset.theme==='dark'?'light':'dark';
   if(parent!==window)parent.postMessage({type:'paje:theme-change',theme},location.origin);
-  else{localStorage.setItem('saciTheme',theme);applyTheme(theme)}
+  else applyTheme(theme);
 };
 let lastCompPhase='';
 function activity(state) {

@@ -65,7 +65,13 @@ body {
   background: color-mix(in srgb, var(--paje-color-primary) 18%, transparent);
   color: var(--paje-color-primary);
 }
-.store-nav-footer { padding: 14px; border-top: 1px solid var(--paje-color-border); }
+.store-nav-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px;
+  border-top: 1px solid var(--paje-color-border);
+}
 .store-nav-footer button { width: 100%; gap: 8px; }
 .store-nav-footer svg { flex-shrink: 0; }
 
@@ -337,3 +343,27 @@ button.product .link {
 }
 
 #driver-packages { align-self: flex-start; margin: 12px 16px; }
+
+
+#updates {
+  width: min(550px, 92vw);
+  max-height: 85vh;
+  padding: 18px;
+  background: var(--paje-color-surface);
+  color: var(--paje-color-text);
+  border: 1px solid var(--paje-color-border);
+  border-radius: 12px;
+}
+#updates::backdrop { background: rgb(0 0 0 / 55%); }
+#updates h2 { margin: 0 0 8px; font-size: 1.15rem; }
+#updates [hidden], #update-all[hidden] { display: none; }
+#updates-progress { width: 100%; accent-color: var(--paje-color-primary); }
+#updates-list { max-height: min(44vh, 350px); overflow: auto; padding-inline-start: 28px; }
+.update-row { padding: 8px; border-bottom: 1px solid var(--paje-color-border); }
+.update-package { display: inline-grid; gap: 4px; }
+.update-package small, .update-state { color: var(--paje-color-text-muted); }
+.update-state { float: right; margin-inline-start: 8px; }
+.update-row[data-state="success"] .update-state { color: var(--paje-color-success); }
+.update-row[data-state="error"] .update-state { color: var(--paje-color-danger); }
+.update-error { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+#updates footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
