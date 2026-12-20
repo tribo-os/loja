@@ -367,3 +367,21 @@ button.product .link {
 .update-row[data-state="error"] .update-state { color: var(--paje-color-danger); }
 .update-error { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 #updates footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+
+#kiosk-update {
+  width: min(480px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--paje-color-border);
+  border-radius: 12px;
+  background: var(--paje-color-surface);
+  color: var(--paje-color-text);
+}
+
+#kiosk-update::backdrop { background: rgb(0 0 0 / .55); }
+#kiosk-update h2 { margin: 0; }
+#kiosk-password-label { display: grid; gap: 6px; }
+#kiosk-password { width: 100%; }
+#kiosk-update footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#kiosk-log pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+#kiosk-password-label[hidden], #kiosk-log[hidden], #kiosk-apply[hidden] { display: none; }

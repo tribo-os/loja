@@ -60,6 +60,24 @@
       <button id="updates-start" class="tribo-btn tribo-btn-primary" type="button">Atualizar tudo</button>
     </footer>
   </dialog>
+  <dialog id="kiosk-update" aria-labelledby="kiosk-update-title">
+    <form id="kiosk-form">
+      <header><h2 id="kiosk-update-title">Atualizar quiosque</h2></header>
+      <p>Instala o módulo do Firefox usado para capturar o Terminal e outros aplicativos do Tribo.</p>
+      <label id="kiosk-password-label">Senha da conta administradora
+        <input id="kiosk-password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="kiosk-status" role="status"></p>
+      <details id="kiosk-log" hidden>
+        <summary>Detalhes da instalação</summary>
+        <pre id="kiosk-log-text"></pre>
+      </details>
+      <footer>
+        <button id="kiosk-close" class="tribo-btn tribo-btn-secondary" type="button">Fechar</button>
+        <button id="kiosk-apply" class="tribo-btn tribo-btn-primary" type="submit" disabled>Aplicar atualização</button>
+      </footer>
+    </form>
+  </dialog>
   <div class="tribo-toaster" id="storeToaster" aria-live="polite"></div>
   <script type="module" src="catalogo.js"></script>
 </body>

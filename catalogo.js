@@ -1,3 +1,4 @@
+import {openKioskUpdate} from './quiosque.js';
 import {appIcon} from './icones.js';
 import {appOrigin} from '/paje-ui/js/core/TriboOrigin.js';
 const $ = selector => document.querySelector(selector);
@@ -123,6 +124,9 @@ function drawDetails(app){
   const canOpen=app.id!==STORE_ID && !isDesktop;
   if (isDesktop && app.git_instalado && location.protocol!=='https:' && parent!==self) {
     action('Recarregar desktop','recarregar-desktop');
+    const kiosk = btn('Atualizar quiosque', openKioskUpdate);
+    kiosk.disabled = busy || syncing;
+    actions.append(kiosk);
   }
   if(canOpen && location.protocol==='https:' && app.modo==='instalado' && app.git_instalado)
     action('Abrir','abrir-remoto');
